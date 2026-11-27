@@ -41,7 +41,7 @@ def stage(in_channels, out_channels, blocks):
 
 
 class PyramidDetector(nn.Module):
-    def __init__(self, classes, width=48, *, p2=False, p2_channels=0):
+    def __init__(self, classes, width=48, *, p2=False, p2_channels=0, quality_recipe=False):
         super().__init__()
         if classes < 1 or width < 16 or width % 16:
             raise ValueError("Use at least one class and a width divisible by 16")
@@ -51,6 +51,12 @@ class PyramidDetector(nn.Module):
         self.stage8 = stage(width, width * 2, 3)
         self.stage16 = stage(width * 2, width * 3, 4)
         self.stage32 = stage(width * 3, width * 4, 3)
+        self.context = None
+        if quality_recipe:
+            deep = width * 4
+            self.stage16.extend(Bottleneck(width * 3) for _ in range(3))
+            self.stage32.extend(Bottleneck(deep) for _ in range(3))
+            self.context = nn.Sequential(conv(deep * 4, deep, kernel=1), Bottleneck(deep))
         channels = width * 2
         self.laterals = nn.ModuleList(conv(width * k, channels, kernel=1) for k in (2, 3, 4))
         self.smooth = nn.ModuleList(conv(channels, channels) for _ in range(3))
@@ -87,6 +93,11 @@ class PyramidDetector(nn.Module):
         c8 = self.stage8(c4)
         c16 = self.stage16(c8)
         c32 = self.stage32(c16)
+        if self.context is not None:
+            pooled = [c32]
+            for _ in range(3):
+                pooled.append(F.max_pool2d(pooled[-1], 5, stride=1, padding=2))
+            c32 = c32 + self.context(torch.cat(pooled, dim=1))
         l8, l16, p32 = (layer(c) for layer, c in zip(self.laterals, (c8, c16, c32), strict=True))
         p16 = l16 + F.interpolate(p32, size=l16.shape[-2:], mode="nearest")
         p8 = l8 + F.interpolate(p16, size=l8.shape[-2:], mode="nearest")
@@ -179,17 +190,19 @@ def match(predictions, sample):
     return category, target, valid
 
 
-def generalized_iou_distances(predicted, target):
+def generalized_iou_distances(predicted, target, *, return_iou=False):
     intersection = (torch.minimum(predicted, target)[:, :2] + torch.minimum(predicted, target)[:, 2:]).prod(dim=1)
     hull = torch.maximum(predicted, target)
     hull_area = (hull[:, :2] + hull[:, 2:]).prod(dim=1)
     area = (predicted[:, :2] + predicted[:, 2:]).prod(dim=1)
     target_area = (target[:, :2] + target[:, 2:]).prod(dim=1)
     union = area + target_area - intersection
-    return intersection / union.clamp_min(1e-6) - (hull_area - union) / hull_area.clamp_min(1e-6)
+    iou = intersection / union.clamp_min(1e-6)
+    giou = iou - (hull_area - union) / hull_area.clamp_min(1e-6)
+    return (giou, iou) if return_iou else giou
 
 
-def losses(outputs, samples):
+def losses(outputs, samples, *, quality_recipe=False):
     predictions = flatten(outputs)
     cls, reg, valid = (torch.stack(part) for part in zip(*(match(predictions, item) for item in samples), strict=True))
     positive = cls >= 0
@@ -205,8 +218,13 @@ def losses(outputs, samples):
     reference = reg[positive]
     left_top, right_bottom = reference[:, :2], reference[:, 2:]
     centerness = (torch.minimum(left_top, right_bottom) / torch.maximum(left_top, right_bottom).clamp_min(1e-6)).prod(1).sqrt()
-    box = (1 - generalized_iou_distances(predictions.distances[positive], reference)) * centerness
-    quality = F.binary_cross_entropy_with_logits(predictions.quality[positive], centerness, reduction="sum")
+    giou, iou = generalized_iou_distances(predictions.distances[positive], reference, return_iou=True)
+    box = (1 - giou) * centerness
+    # Train the ranking branch to estimate actual localization quality at positive points.
+    quality_target = iou.detach().clamp(0, 1) if quality_recipe else centerness
+    if quality_recipe:
+        box = 2 * box
+    quality = F.binary_cross_entropy_with_logits(predictions.quality[positive], quality_target, reduction="sum")
     count = positive.sum().clamp_min(1)
     return torch.stack((cls_loss / count, box.sum() / centerness.sum().clamp_min(1), quality / count))
 

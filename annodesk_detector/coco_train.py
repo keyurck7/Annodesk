@@ -2,6 +2,7 @@
 
 import argparse
 from collections import deque
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext, redirect_stdout
 from dataclasses import asdict, dataclass
@@ -34,6 +35,29 @@ class Recipe:
     p2: bool = False
     photo_augment: bool = False
     p2_channels: int = 0
+    quality_recipe: bool = False
+    initial_size: int = 0
+    final_epochs: int = 0
+
+    def training_size(self, epoch):
+        if self.initial_size and epoch <= self.epochs - self.final_epochs:
+            return self.initial_size
+        return self.size
+
+
+class WeightAverage:
+    """Maintain a float32 EMA of this GroupNorm detector after successful updates."""
+
+    def __init__(self, model):
+        self.model = deepcopy(model).eval().requires_grad_(False)
+        self.averages = list(self.model.parameters())
+        self.live = list(model.parameters())
+
+    @torch.no_grad()
+    def update(self, step):
+        if step % 8 == 0:
+            decay = min(0.9998, step / (step + 64))
+            torch._foreach_lerp_(self.averages, self.live, 1 - decay**8)
 
 
 def write_json(path, content):
@@ -142,7 +166,11 @@ def train(args):
     if min(args.epochs, args.batch, args.validate_every, args.log_every) < 1 or args.lr <= 0 or args.workers < 0:
         raise ValueError("Use positive epochs, batch, learning rate and intervals, with nonnegative workers")
     recipe = Recipe(args.epochs, args.size, args.width, args.batch, args.lr, args.seed, args.validate_every,
-                    args.p2, args.photo_augment, args.p2_channels)
+                    args.p2, args.photo_augment, args.p2_channels, args.quality_recipe, args.initial_size, args.final_epochs)
+    if recipe.initial_size or recipe.final_epochs:
+        if not (320 <= recipe.initial_size <= recipe.size and recipe.initial_size % 32 == 0
+                and 0 < recipe.final_epochs < recipe.epochs):
+            raise ValueError("Progressive resizing requires a valid initial size and final epoch count")
     verify_images(args.data)
     hashes = {split: file_hash(args.data / f"index-{split}.json") for split in ("train2017", "val2017")}
     training = CocoDetection(args.data, "train2017", args.size, train=True, photo_augment=recipe.photo_augment)
@@ -157,8 +185,9 @@ def train(args):
     torch.set_num_threads(4)
     torch.set_float32_matmul_precision("high")
     model = PyramidDetector(len(training.categories), args.width, p2=recipe.p2,
-                            p2_channels=recipe.p2_channels).to(device, memory_format=torch.channels_last)
+                            p2_channels=recipe.p2_channels, quality_recipe=recipe.quality_recipe).to(device, memory_format=torch.channels_last)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.0001, fused=True)
+    ema = WeightAverage(model) if recipe.quality_recipe else None
     num_steps = math.ceil(len(training) / args.batch)
     warmup = min(1000, num_steps)
     total_steps = num_steps * args.epochs
@@ -189,7 +218,10 @@ def train(args):
         optimizer.load_state_dict(payload["optimizer"])
         scheduler.load_state_dict(payload["scheduler"])
         scaler.load_state_dict(payload["scaler"])
+        if ema is not None:
+            ema.model.load_state_dict(payload["ema"])
         first_epoch, best, history = payload["epoch"] + 1, payload["best_AP"], payload["history"]
+        del payload
     elif last.exists() or (args.output / "best.pt").exists():
         raise ValueError("Use --resume for an existing run or choose a new output directory")
 
@@ -204,6 +236,7 @@ def train(args):
             # Recreate the epoch order and per-image augmentations after a restart.
             torch.manual_seed(args.seed + epoch)
             training.augmentation_seed = args.seed + epoch
+            training.size = recipe.training_size(epoch)
             model.train()
             started = perf_counter()
             running = torch.zeros(3, device=device)
@@ -212,16 +245,18 @@ def train(args):
                 optimizer.zero_grad(set_to_none=True)
                 with torch.autocast("cuda", dtype=dtype):
                     outputs = model(pixels_to_device(pixels, device).contiguous(memory_format=torch.channels_last))
-                components = losses(outputs, samples)
+                components = losses(outputs, samples, quality_recipe=recipe.quality_recipe)
                 total = components.sum()
                 scaler.scale(total).backward()
                 scaler.unscale_(optimizer)
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0, error_if_nonfinite=dtype == torch.bfloat16)
                 current_scale = scaler.get_scale()
                 scaler.step(optimizer)
                 scaler.update()
                 if scaler.get_scale() >= current_scale:
                     scheduler.step()
+                    if ema is not None:
+                        ema.update(scheduler.last_epoch)
                 running += components.detach()
                 if step == 1 or step % args.log_every == 0 or step == num_steps:
                     mean = (running / step).tolist()
@@ -229,26 +264,27 @@ def train(args):
                         raise FloatingPointError(f"Non-finite loss at epoch {epoch}, step {step}")
                     seconds = perf_counter() - started
                     print(json.dumps({
-                        "epoch": epoch, "step": step, "steps": num_steps, "loss": mean,
+                        "epoch": epoch, "size": training.size, "step": step, "steps": num_steps, "loss": mean,
                         "images_per_second": round(min(step * args.batch, len(training)) / seconds, 1),
                         "peak_allocated_gib": round(torch.cuda.max_memory_allocated() / 1024**3, 2),
                     }), flush=True)
 
             summary = {"epoch": epoch, "seconds_train": round(perf_counter() - started, 2),
                        "loss": (running / num_steps).tolist(), "lr": scheduler.get_last_lr()[0]}
-            if epoch % args.validate_every == 0 or epoch == args.epochs:
-                result = evaluate(model, validation, device, dtype, recipe, pool)
+            if epoch % args.validate_every == 0 or epoch == args.epochs or (recipe.quality_recipe and epoch == 1):
+                inference_model = ema.model if ema is not None else model
+                result = evaluate(inference_model, validation, device, dtype, recipe, pool)
                 summary["validation"] = result
                 if result["AP"] > best:
                     best = result["AP"]
                     save_state(args.output / "best.pt", {
-                        **identity, "epoch": epoch, "model": model.state_dict(), "validation": result,
+                        **identity, "epoch": epoch, "model": inference_model.state_dict(), "validation": result,
                     })
             history.append(summary)
             save_state(last, {
                 **identity, "epoch": epoch, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
                 "scheduler": scheduler.state_dict(), "scaler": scaler.state_dict(), "best_AP": best,
-                "history": history,
+                "history": history, **({"ema": ema.model.state_dict()} if ema is not None else {}),
             })
             write_json(args.output / "history.json", history)
             print(json.dumps(summary), flush=True)
@@ -286,8 +322,8 @@ def load_run_checkpoint(path, device):
         raise ValueError("Unsupported COCO detector checkpoint")
     recipe = Recipe(**payload["recipe"])
     model = PyramidDetector(len(payload["categories"]), recipe.width, p2=recipe.p2,
-                            p2_channels=recipe.p2_channels)
-    model.load_state_dict(payload["model"])
+                            p2_channels=recipe.p2_channels, quality_recipe=recipe.quality_recipe)
+    model.load_state_dict(payload.get("ema", payload["model"]))
     return model.to(device).eval(), payload, recipe
 
 
@@ -354,6 +390,10 @@ def main():
     fit = commands.add_parser("train")
     fit.add_argument("data", type=Path)
     fit.add_argument("output", type=Path)
+    fit.add_argument("--quality-recipe", action="store_true",
+                     help="Deeper context backbone, localization-quality scores, weighted box loss and EMA")
+    fit.add_argument("--initial-size", type=int, default=0, help="First-stage resolution for progressive training")
+    fit.add_argument("--final-epochs", type=int, default=0, help="Last epochs trained at evaluation resolution")
     fit.add_argument("--epochs", type=int, default=36)
     fit.add_argument("--photo-augment", action="store_true", help="Add mild camera degradations to training images")
     fit.add_argument("--batch", type=int, default=16)
