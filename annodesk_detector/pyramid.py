@@ -16,6 +16,11 @@ PYRAMID_STRIDES = (8, 16, 32, 64, 128)
 RANGES = ((-1, 64), (64, 128), (128, 256), (256, 512), (512, float("inf")))
 
 
+V1_LAYOUT = tuple(zip(PYRAMID_STRIDES, RANGES, strict=True))
+# Keep V1 targets at every existing level and add finer opportunities for small boxes.
+P2_LAYOUT = ((4, (-1, 32)), *V1_LAYOUT)
+
+
 class Bottleneck(nn.Module):
     def __init__(self, channels):
         super().__init__()
@@ -36,7 +41,7 @@ def stage(in_channels, out_channels, blocks):
 
 
 class PyramidDetector(nn.Module):
-    def __init__(self, classes, width=48):
+    def __init__(self, classes, width=48, *, p2=False):
         super().__init__()
         if classes < 1 or width < 16 or width % 16:
             raise ValueError("Use at least one class and a width divisible by 16")
@@ -53,24 +58,34 @@ class PyramidDetector(nn.Module):
         self.classifier = nn.Conv2d(channels, classes, 3, padding=1)
         self.regressor = nn.Conv2d(channels, 4, 3, padding=1)
         self.centerness = nn.Conv2d(channels, 1, 3, padding=1)
-        self.distance_scales = nn.Parameter(torch.ones(len(PYRAMID_STRIDES)))
+        self.p2 = p2
+        if p2:
+            self.lateral4 = conv(width, channels, kernel=1)
+            self.smooth4 = conv(channels, channels)
+        self.distance_scales = nn.Parameter(torch.ones(len(P2_LAYOUT if p2 else V1_LAYOUT)))
         nn.init.normal_(self.classifier.weight, std=0.01)
         nn.init.constant_(self.classifier.bias, -4.59512)
         nn.init.normal_(self.regressor.weight, std=0.01)
         nn.init.zeros_(self.regressor.bias)
 
     def forward(self, images):
-        c8 = self.stage8(self.entry(images))
+        c4 = self.entry(images)
+        c8 = self.stage8(c4)
         c16 = self.stage16(c8)
         c32 = self.stage32(c16)
         l8, l16, p32 = (layer(c) for layer, c in zip(self.laterals, (c8, c16, c32), strict=True))
         p16 = l16 + F.interpolate(p32, size=l16.shape[-2:], mode="nearest")
         p8 = l8 + F.interpolate(p16, size=l8.shape[-2:], mode="nearest")
+        if self.p2:
+            p4 = self.smooth4(self.lateral4(c4) + F.interpolate(p8, size=c4.shape[-2:], mode="nearest"))
         p8, p16, p32 = (layer(p) for layer, p in zip(self.smooth, (p8, p16, p32), strict=True))
         p64 = self.extra[0](p32)
         p128 = self.extra[1](p64)
         outputs = []
-        for level, features in enumerate((p8, p16, p32, p64, p128)):
+        pyramid = [p8, p16, p32, p64, p128]
+        if self.p2:
+            pyramid.insert(0, p4)
+        for level, features in enumerate(pyramid):
             box_features = self.box_tower(features)
             outputs.append((
                 self.classifier(self.cls_tower(features)), self.regressor(box_features) * self.distance_scales[level],
@@ -92,7 +107,8 @@ class DensePredictions:
 def flatten(outputs):
     locations, strides, ranges = [], [], []
     class_maps, distance_maps, quality_maps = [], [], []
-    for (scores, raw_distances, quality), stride, scale in zip(outputs, PYRAMID_STRIDES, RANGES, strict=True):
+    layout = P2_LAYOUT if len(outputs) == len(P2_LAYOUT) else V1_LAYOUT
+    for (scores, raw_distances, quality), (stride, scale) in zip(outputs, layout, strict=True):
         n, classes, height, width = scores.shape
         x = (torch.arange(width, device=scores.device, dtype=torch.float32) + 0.5) * stride
         y = (torch.arange(height, device=scores.device, dtype=torch.float32) + 0.5) * stride
