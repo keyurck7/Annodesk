@@ -21,7 +21,42 @@ The labeling engine is a locally trained Annodesk detector with randomly initial
 - [Karim et al., Transforming Data Annotation with AI Agents](https://doi.org/10.3390/fi17080353)
 - [COCO detection evaluation](https://github.com/cocodataset/cocoapi/blob/master/PythonAPI/pycocotools/cocoeval.py)
 
-## Train the Annodesk detector from scratch
+## Full COCO training on Data Lab
+
+Annodesk's first large training run uses the complete [COCO 2017 detection dataset](https://cocodataset.org/#download). The human-labeled data covers 80 everyday object categories. The verified indexes contain 118,287 training images and 849,947 valid individual training boxes, plus all 5,000 validation images. Crowd labels keep their official semantics. Validation images are scored and do not update weights.
+
+The new Annodesk model starts with fresh weights. It uses an original convolutional backbone with a five-scale feature pyramid, center sampling, focal classification loss, centerness, and generalized IoU box loss. The dense prediction method draws on [FCOS](https://arxiv.org/abs/1904.01355). The previous compact detector and its checkpoints remain usable through the pilot CLI.
+
+### Launch
+
+Open a terminal on a Data Lab CUDA node such as an A6000. Run from a checkout on persistent storage with at least 24 GB free. Downloading the data takes about 20.4 GB, and the loader reads directly from the verified ZIP archives so the images need no separate extraction. The download command resumes partial transfers and verifies archive checksums. If a completed archive fails checksum verification, move it aside before retrying. Keep model checkpoints and the checkout on the same persistent storage.
+
+```bash
+git clone https://github.com/keyurck7/Annodesk.git
+cd Annodesk
+python -m pip install ijson==3.4.0.post0 pycocotools==2.0.11 'Pillow>=11,<14'
+python -c "import torch, torchvision; assert torch.cuda.is_available(); print(torch.__version__, torchvision.__version__, torch.cuda.get_device_name())"
+bash scripts/run_coco_gpu.sh data/coco2017 runs/coco2017-scratch
+```
+
+The CUDA preflight expects a working, compatible PyTorch and TorchVision pair. The dependencies tested on CPU are PyTorch 2.8.0 and TorchVision 0.23.0. Use the GPU image's compatible pair when available. You can download and index the same data on a CPU node first with `bash scripts/fetch_coco2017.sh data/coco2017`.
+
+The default large training recipe covers all 118,287 images for 36 epochs at 640 px with batch size 16. It logs images per second, peak GPU memory and loss from the main run. Estimate training hours from sustained images per second as `118287 × 36 ÷ images_per_second ÷ 3600`, with additional time for validation. On a smaller card, lower the batch size before the first run using `--batch 8`. Resume with the same training settings.
+
+```bash
+bash scripts/run_coco_gpu.sh data/coco2017 runs/coco2017-scratch --resume
+```
+
+`last.pt` saves the model, optimizer, scheduler, precision state and recipe at the end of each epoch. `best.pt` keeps the checkpoint with the highest validation AP. `history.json` and `train.log` record loss and validation metrics. The evaluator reports COCO box AP, AP50, AP75, size-specific AP and per-class AP.
+
+```bash
+python -m annodesk_detector.coco_train evaluate data/coco2017 runs/coco2017-scratch/best.pt
+python -m annodesk_detector.coco_train predict runs/coco2017-scratch/best.pt /path/to/images --output predictions.json
+```
+
+The dataset index, validation archive, training archive's image directory, and an end-to-end CPU forward/backward check using real images were verified. The full CUDA job and its accuracy are pending. The 80-category model covers the fixed COCO vocabulary. A cross-domain accuracy claim requires separately labeled held-out data.
+
+## Compact detector pilot
 
 The detector uses an Annodesk convolutional backbone, a three-scale feature pyramid and two heads for object centers and box geometry. Every trainable parameter starts from its initializer. The center heatmap approach is inspired by [Objects as Points](https://arxiv.org/abs/1904.07850).
 

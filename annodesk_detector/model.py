@@ -7,10 +7,10 @@ from torch.nn import functional as F
 STRIDES = (4, 8, 16)
 
 
-def conv(in_channels, out_channels, stride=1, kernel=3):
+def conv(in_channels, out_channels, stride=1, kernel=3, eps=1e-5, bias=False):
     return nn.Sequential(
-        nn.Conv2d(in_channels, out_channels, kernel, stride=stride, padding=kernel // 2, bias=False),
-        nn.GroupNorm(8, out_channels),
+        nn.Conv2d(in_channels, out_channels, kernel, stride=stride, padding=kernel // 2, bias=bias),
+        nn.GroupNorm(8, out_channels, eps=eps),
         nn.SiLU(inplace=True),
     )
 
