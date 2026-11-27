@@ -41,24 +41,29 @@ def stage(in_channels, out_channels, blocks):
 
 
 class PyramidDetector(nn.Module):
-    def __init__(self, classes, width=48, *, p2=False, p2_channels=0, quality_recipe=False):
+    def __init__(self, classes, width=48, *, p2=False, p2_channels=0, quality_recipe=False, semantic_backbone=False):
         super().__init__()
         if classes < 1 or width < 16 or width % 16:
             raise ValueError("Use at least one class and a width divisible by 16")
         if p2_channels and (not p2 or p2_channels < 8 or p2_channels % 8):
             raise ValueError("A compact stride-four head requires P2 and a width divisible by eight")
-        self.entry = nn.Sequential(conv(3, width, stride=2, bias=True), stage(width, width, 2))
-        self.stage8 = stage(width, width * 2, 3)
-        self.stage16 = stage(width * 2, width * 3, 4)
-        self.stage32 = stage(width * 3, width * 4, 3)
+        if semantic_backbone and not quality_recipe:
+            raise ValueError("The semantic backbone uses the quality recipe")
+        if semantic_backbone:
+            # Spend most compute on object-level features while retaining the stride-four grid.
+            c4, c8, c16, c32 = max(16, width // 2 // 16 * 16), width, width * 2, width * 6
+            channels = width
+        else:
+            c4, c8, c16, c32 = width, width * 2, width * 3, width * 4
+            channels = width * 2
+        self.entry = nn.Sequential(conv(3, c4, stride=2, bias=True), stage(c4, c4, 2))
+        self.stage8 = stage(c4, c8, 3)
+        self.stage16 = stage(c8, c16, 7 if quality_recipe else 4)
+        self.stage32 = stage(c16, c32, 6 if quality_recipe else 3)
         self.context = None
         if quality_recipe:
-            deep = width * 4
-            self.stage16.extend(Bottleneck(width * 3) for _ in range(3))
-            self.stage32.extend(Bottleneck(deep) for _ in range(3))
-            self.context = nn.Sequential(conv(deep * 4, deep, kernel=1), Bottleneck(deep))
-        channels = width * 2
-        self.laterals = nn.ModuleList(conv(width * k, channels, kernel=1) for k in (2, 3, 4))
+            self.context = nn.Sequential(conv(c32 * 4, c32, kernel=1), Bottleneck(c32))
+        self.laterals = nn.ModuleList(conv(c, channels, kernel=1) for c in (c8, c16, c32))
         self.smooth = nn.ModuleList(conv(channels, channels) for _ in range(3))
         self.extra = nn.Sequential(conv(channels, channels, stride=2), conv(channels, channels, stride=2))
         self.cls_tower = nn.Sequential(*(conv(channels, channels) for _ in range(3)))
@@ -70,7 +75,7 @@ class PyramidDetector(nn.Module):
         self.p2_channels = p2_channels
         if p2:
             fine = p2_channels or channels
-            self.lateral4 = conv(width, fine, kernel=1)
+            self.lateral4 = conv(c4, fine, kernel=1)
             self.project8 = conv(channels, fine, kernel=1) if p2_channels else nn.Identity()
             self.smooth4 = conv(fine, fine)
             if p2_channels:

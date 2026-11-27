@@ -38,8 +38,13 @@ class Recipe:
     quality_recipe: bool = False
     initial_size: int = 0
     final_epochs: int = 0
+    semantic_backbone: bool = False
+    middle_size: int = 0
+    middle_epochs: int = 0
 
     def training_size(self, epoch):
+        if self.middle_size and self.epochs - self.final_epochs - self.middle_epochs < epoch <= self.epochs - self.final_epochs:
+            return self.middle_size
         if self.initial_size and epoch <= self.epochs - self.final_epochs:
             return self.initial_size
         return self.size
@@ -166,11 +171,16 @@ def train(args):
     if min(args.epochs, args.batch, args.validate_every, args.log_every) < 1 or args.lr <= 0 or args.workers < 0:
         raise ValueError("Use positive epochs, batch, learning rate and intervals, with nonnegative workers")
     recipe = Recipe(args.epochs, args.size, args.width, args.batch, args.lr, args.seed, args.validate_every,
-                    args.p2, args.photo_augment, args.p2_channels, args.quality_recipe, args.initial_size, args.final_epochs)
+                    args.p2, args.photo_augment, args.p2_channels, args.quality_recipe, args.initial_size, args.final_epochs,
+                    args.semantic_backbone, args.middle_size, args.middle_epochs)
     if recipe.initial_size or recipe.final_epochs:
         if not (320 <= recipe.initial_size <= recipe.size and recipe.initial_size % 32 == 0
                 and 0 < recipe.final_epochs < recipe.epochs):
             raise ValueError("Progressive resizing requires a valid initial size and final epoch count")
+    if recipe.middle_size or recipe.middle_epochs:
+        if not (0 < recipe.initial_size <= recipe.middle_size <= recipe.size and recipe.middle_size % 32 == 0
+                and 0 < recipe.middle_epochs < recipe.epochs - recipe.final_epochs and recipe.final_epochs > 0):
+            raise ValueError("Intermediate resolution must fit between the initial and final stages")
     verify_images(args.data)
     hashes = {split: file_hash(args.data / f"index-{split}.json") for split in ("train2017", "val2017")}
     training = CocoDetection(args.data, "train2017", args.size, train=True, photo_augment=recipe.photo_augment)
@@ -185,7 +195,8 @@ def train(args):
     torch.set_num_threads(4)
     torch.set_float32_matmul_precision("high")
     model = PyramidDetector(len(training.categories), args.width, p2=recipe.p2,
-                            p2_channels=recipe.p2_channels, quality_recipe=recipe.quality_recipe).to(device, memory_format=torch.channels_last)
+                            p2_channels=recipe.p2_channels, quality_recipe=recipe.quality_recipe,
+                            semantic_backbone=recipe.semantic_backbone).to(device, memory_format=torch.channels_last)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.0001, fused=True)
     ema = WeightAverage(model) if recipe.quality_recipe else None
     num_steps = math.ceil(len(training) / args.batch)
@@ -322,7 +333,7 @@ def load_run_checkpoint(path, device):
         raise ValueError("Unsupported COCO detector checkpoint")
     recipe = Recipe(**payload["recipe"])
     model = PyramidDetector(len(payload["categories"]), recipe.width, p2=recipe.p2,
-                            p2_channels=recipe.p2_channels, quality_recipe=recipe.quality_recipe)
+                            p2_channels=recipe.p2_channels, quality_recipe=recipe.quality_recipe, semantic_backbone=recipe.semantic_backbone)
     model.load_state_dict(payload.get("ema", payload["model"]))
     return model.to(device).eval(), payload, recipe
 
@@ -390,6 +401,9 @@ def main():
     fit = commands.add_parser("train")
     fit.add_argument("data", type=Path)
     fit.add_argument("output", type=Path)
+    fit.add_argument("--semantic-backbone", action="store_true", help="Increase deep-stage capacity relative to early stages")
+    fit.add_argument("--middle-size", type=int, default=0)
+    fit.add_argument("--middle-epochs", type=int, default=0)
     fit.add_argument("--quality-recipe", action="store_true",
                      help="Deeper context backbone, localization-quality scores, weighted box loss and EMA")
     fit.add_argument("--initial-size", type=int, default=0, help="First-stage resolution for progressive training")

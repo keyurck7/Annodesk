@@ -34,7 +34,8 @@ def check(args):
     chosen = [busiest, *Random(27).sample(remaining, args.batch*args.steps - 1)]
     data.rows = [data.rows[i] for i in chosen]
     model = PyramidDetector(len(data.categories), args.width, p2=args.p2,
-                            p2_channels=args.p2_channels, quality_recipe=args.quality_recipe).to(device, memory_format=torch.channels_last)
+                            p2_channels=args.p2_channels, quality_recipe=args.quality_recipe,
+                            semantic_backbone=args.semantic_backbone).to(device, memory_format=torch.channels_last)
     optim = torch.optim.AdamW(model.parameters(), lr=0.0003, weight_decay=0.0001, fused=True)
     scaler = torch.amp.GradScaler('cuda', enabled=dtype == torch.float16)
     ema = WeightAverage(model) if args.quality_recipe else None
@@ -70,7 +71,7 @@ def check(args):
         if not all(math.isfinite(r['score']) and all(math.isfinite(v) for v in r['bbox']) for r in predictions):
             raise FloatingPointError('Nonfinite decoded predictions')
     speed = args.batch * (len(times)-1) / sum(times[1:])
-    report = {'gpu': torch.cuda.get_device_name(), 'dtype': str(dtype), 'quality_recipe': args.quality_recipe, 'p2': args.p2, 'p2_channels': args.p2_channels, 'width': args.width,
+    report = {'gpu': torch.cuda.get_device_name(), 'dtype': str(dtype), 'quality_recipe': args.quality_recipe, 'semantic_backbone': args.semantic_backbone, 'p2': args.p2, 'p2_channels': args.p2_channels, 'width': args.width,
               'batch': args.batch, 'size': args.size, 'photo_augment': args.photo_augment, 'disposable_optimizer_steps': len(times),
               'parameters': sum(p.numel() for p in model.parameters()), 'peak_allocated_gib':
               round(torch.cuda.max_memory_allocated()/1024**3, 2), 'peak_reserved_gib':
@@ -86,6 +87,7 @@ def main():
     parser.add_argument('--width', type=int, default=48)
     parser.add_argument('--photo-augment', action='store_true')
     parser.add_argument('--p2-channels', type=int, default=0)
+    parser.add_argument('--semantic-backbone', action='store_true')
     parser.add_argument('--quality-recipe', action='store_true')
     parser.add_argument('--p2', action='store_true')
     parser.add_argument('--size', type=int, default=640)

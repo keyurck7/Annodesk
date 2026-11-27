@@ -12,9 +12,9 @@ from annodesk_detector.pyramid import PyramidDetector, generalized_iou_distances
 class QualityTrainingTests(unittest.TestCase):
     def test_context_gradient_ema_checkpoint_and_size_transition(self):
         torch.set_num_threads(2)
-        recipe = Recipe(80, 768, 16, 1, .0003, 27, 4, True, True, 8, True, 640, 20)
-        self.assertEqual([recipe.training_size(e) for e in (1, 60, 61, 80)], [640, 640, 768, 768])
-        model = PyramidDetector(2, 16, p2=True, p2_channels=8, quality_recipe=True)
+        recipe = Recipe(80, 768, 16, 1, .0003, 27, 4, True, True, 8, True, 512, 20, True, 640, 30)
+        self.assertEqual([recipe.training_size(e) for e in (1, 30, 31, 60, 61, 80)], [512, 512, 640, 640, 768, 768])
+        model = PyramidDetector(2, 16, p2=True, p2_channels=8, quality_recipe=True, semantic_backbone=True)
         avg = WeightAverage(model)
         opt = torch.optim.AdamW(model.parameters(), lr=.001)
         pixels = torch.rand(1, 3, 96, 96)
