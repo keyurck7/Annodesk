@@ -1,7 +1,9 @@
 """Run full-dataset COCO training with restartable epoch checkpoints."""
 
 import argparse
-from contextlib import redirect_stdout
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext, redirect_stdout
 from dataclasses import asdict, dataclass
 import io
 import json
@@ -12,7 +14,6 @@ from time import perf_counter
 import torch
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
-from torch.utils.data import DataLoader
 
 from .coco import CocoDetection, collate, file_hash, load_index, verify_images
 from .data import open_image, prepare_image
@@ -48,11 +49,26 @@ def pixels_to_device(pixels, device):
     return pixels.to(device, non_blocking=True).float().div_(255)
 
 
-def loader(data, workers, device, batch, training=False):
-    return DataLoader(
-        data, batch_size=batch, shuffle=training, num_workers=workers,
-        collate_fn=collate, pin_memory=device.type == "cuda",
-    )
+def loader(data, pool, device, batch, training=False):
+    indices = torch.randperm(len(data)).tolist() if training else range(len(data))
+    chunks = (indices[offset:offset + batch] for offset in range(0, len(indices), batch))
+    if pool is None:
+        for chunk in chunks:
+            pixels, samples = collate([data[index] for index in chunk])
+            yield pixels.pin_memory() if device.type == "cuda" else pixels, samples
+        return
+
+    # Prefetch two batches without relying on multiprocessing shared memory.
+    pending = deque()
+    for chunk in chunks:
+        pending.append([pool.submit(data.__getitem__, index) for index in chunk])
+        if len(pending) < 2:
+            continue
+        pixels, samples = collate([future.result() for future in pending.popleft()])
+        yield pixels.pin_memory() if device.type == "cuda" else pixels, samples
+    for group in pending:
+        pixels, samples = collate([future.result() for future in group])
+        yield pixels.pin_memory() if device.type == "cuda" else pixels, samples
 
 
 def coco_reference(dataset):
@@ -100,11 +116,11 @@ def metrics(ground, records):
 
 
 @torch.inference_mode()
-def evaluate(model, validation, device, dtype, recipe, workers):
+def evaluate(model, validation, device, dtype, recipe, pool):
     model.eval()
     ids = [item["id"] for item in validation.categories]
     records = []
-    for pixels, samples in loader(validation, workers, device, recipe.batch):
+    for pixels, samples in loader(validation, pool, device, recipe.batch):
         with torch.autocast(device.type, dtype=dtype, enabled=device.type == "cuda"):
             outputs = model(pixels_to_device(pixels, device))
         records.extend(decode(outputs, samples, ids))
@@ -134,6 +150,7 @@ def train(args):
     device = torch.device("cuda")
     dtype = precision(device)
     torch.manual_seed(args.seed)
+    torch.set_num_threads(4)
     torch.set_float32_matmul_precision("high")
     model = PyramidDetector(len(training.categories), args.width).to(device, memory_format=torch.channels_last)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.0001, fused=True)
@@ -174,57 +191,60 @@ def train(args):
         "parameters": sum(p.numel() for p in model.parameters()), "train_images": len(training),
         "val_images": len(validation), "steps_per_epoch": num_steps, **identity,
     }), flush=True)
-    for epoch in range(first_epoch, args.epochs + 1):
-        # Recreate the epoch order and dataset worker seeds after a restart.
-        torch.manual_seed(args.seed + epoch)
-        model.train()
-        started = perf_counter()
-        running = torch.zeros(3, device=device)
-        torch.cuda.reset_peak_memory_stats()
-        for step, (pixels, samples) in enumerate(loader(training, args.workers, device, args.batch, training=True), 1):
-            optimizer.zero_grad(set_to_none=True)
-            with torch.autocast("cuda", dtype=dtype):
-                outputs = model(pixels_to_device(pixels, device).contiguous(memory_format=torch.channels_last))
-            components = losses(outputs, samples)
-            total = components.sum()
-            scaler.scale(total).backward()
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0)
-            current_scale = scaler.get_scale()
-            scaler.step(optimizer)
-            scaler.update()
-            if scaler.get_scale() >= current_scale:
-                scheduler.step()
-            running += components.detach()
-            if step == 1 or step % args.log_every == 0 or step == num_steps:
-                mean = (running / step).tolist()
-                if not all(math.isfinite(value) for value in mean):
-                    raise FloatingPointError(f"Non-finite loss at epoch {epoch}, step {step}")
-                seconds = perf_counter() - started
-                print(json.dumps({
-                    "epoch": epoch, "step": step, "steps": num_steps, "loss": mean,
-                    "images_per_second": round(min(step * args.batch, len(training)) / seconds, 1),
-                    "peak_allocated_gib": round(torch.cuda.max_memory_allocated() / 1024**3, 2),
-                }), flush=True)
+    threads = ThreadPoolExecutor(max_workers=args.workers) if args.workers else nullcontext()
+    with threads as pool:
+        for epoch in range(first_epoch, args.epochs + 1):
+            # Recreate the epoch order and per-image augmentations after a restart.
+            torch.manual_seed(args.seed + epoch)
+            training.augmentation_seed = args.seed + epoch
+            model.train()
+            started = perf_counter()
+            running = torch.zeros(3, device=device)
+            torch.cuda.reset_peak_memory_stats()
+            for step, (pixels, samples) in enumerate(loader(training, pool, device, args.batch, training=True), 1):
+                optimizer.zero_grad(set_to_none=True)
+                with torch.autocast("cuda", dtype=dtype):
+                    outputs = model(pixels_to_device(pixels, device).contiguous(memory_format=torch.channels_last))
+                components = losses(outputs, samples)
+                total = components.sum()
+                scaler.scale(total).backward()
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0)
+                current_scale = scaler.get_scale()
+                scaler.step(optimizer)
+                scaler.update()
+                if scaler.get_scale() >= current_scale:
+                    scheduler.step()
+                running += components.detach()
+                if step == 1 or step % args.log_every == 0 or step == num_steps:
+                    mean = (running / step).tolist()
+                    if not all(math.isfinite(value) for value in mean):
+                        raise FloatingPointError(f"Non-finite loss at epoch {epoch}, step {step}")
+                    seconds = perf_counter() - started
+                    print(json.dumps({
+                        "epoch": epoch, "step": step, "steps": num_steps, "loss": mean,
+                        "images_per_second": round(min(step * args.batch, len(training)) / seconds, 1),
+                        "peak_allocated_gib": round(torch.cuda.max_memory_allocated() / 1024**3, 2),
+                    }), flush=True)
 
-        summary = {"epoch": epoch, "seconds_train": round(perf_counter() - started, 2),
-                   "loss": (running / num_steps).tolist(), "lr": scheduler.get_last_lr()[0]}
-        if epoch % args.validate_every == 0 or epoch == args.epochs:
-            result = evaluate(model, validation, device, dtype, recipe, args.workers)
-            summary["validation"] = result
-            if result["AP"] > best:
-                best = result["AP"]
-                save_state(args.output / "best.pt", {
-                    **identity, "epoch": epoch, "model": model.state_dict(), "validation": result,
-                })
-        history.append(summary)
-        save_state(last, {
-            **identity, "epoch": epoch, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
-            "scheduler": scheduler.state_dict(), "scaler": scaler.state_dict(), "best_AP": best,
-            "history": history,
-        })
-        write_json(args.output / "history.json", history)
-        print(json.dumps(summary), flush=True)
+            summary = {"epoch": epoch, "seconds_train": round(perf_counter() - started, 2),
+                       "loss": (running / num_steps).tolist(), "lr": scheduler.get_last_lr()[0]}
+            if epoch % args.validate_every == 0 or epoch == args.epochs:
+                result = evaluate(model, validation, device, dtype, recipe, pool)
+                summary["validation"] = result
+                if result["AP"] > best:
+                    best = result["AP"]
+                    save_state(args.output / "best.pt", {
+                        **identity, "epoch": epoch, "model": model.state_dict(), "validation": result,
+                    })
+            history.append(summary)
+            save_state(last, {
+                **identity, "epoch": epoch, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
+                "scheduler": scheduler.state_dict(), "scaler": scaler.state_dict(), "best_AP": best,
+                "history": history,
+            })
+            write_json(args.output / "history.json", history)
+            print(json.dumps(summary), flush=True)
     print(f"Full training run complete. Best validation AP: {best:.4f}", flush=True)
 
 
@@ -269,12 +289,14 @@ def evaluate_checkpoint(args):
     validation = CocoDetection(args.data, "val2017", recipe.size)
     if validation.categories != payload["categories"]:
         raise ValueError("Validation category IDs differ from the saved checkpoint")
-    result = {
-        "epoch": payload["epoch"],
-        "checkpoint_sha256": file_hash(args.checkpoint),
-        "validation_index_sha256": file_hash(args.data / "index-val2017.json"),
-        **evaluate(model, validation, device, precision(device), recipe, args.workers),
-    }
+    threads = ThreadPoolExecutor(max_workers=args.workers) if args.workers else nullcontext()
+    with threads as pool:
+        result = {
+            "epoch": payload["epoch"],
+            "checkpoint_sha256": file_hash(args.checkpoint),
+            "validation_index_sha256": file_hash(args.data / "index-val2017.json"),
+            **evaluate(model, validation, device, precision(device), recipe, pool),
+        }
     if args.output:
         write_json(args.output, result)
     print(json.dumps(result, indent=2))
@@ -328,7 +350,7 @@ def main():
     fit.add_argument("--batch", type=int, default=16)
     fit.add_argument("--size", type=int, default=640)
     fit.add_argument("--width", type=int, default=48)
-    fit.add_argument("--workers", type=int, default=8)
+    fit.add_argument("--workers", type=int, default=8, help="Image-loading threads; set 0 for serial loading")
     fit.add_argument("--lr", type=float, default=0.0003)
     fit.add_argument("--seed", type=int, default=27)
     fit.add_argument("--validate-every", type=int, default=2)

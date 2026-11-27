@@ -6,6 +6,8 @@ import hashlib
 import io
 import json
 from pathlib import Path
+from random import Random
+from threading import local
 from zipfile import ZipFile
 
 import ijson
@@ -112,7 +114,8 @@ class CocoDetection(Dataset):
         self.categories = document["categories"]
         self.class_index = {item["id"]: index for index, item in enumerate(self.categories)}
         self.directory = root / split
-        self.archive = None
+        self.augmentation_seed = 0
+        self.reader = local()
         if not self.directory.is_dir() and not (root / f"{split}.zip").is_file():
             raise FileNotFoundError(f"Provide either {self.directory} or {root / (split + '.zip')}")
 
@@ -123,10 +126,9 @@ class CocoDetection(Dataset):
         if self.directory.is_dir():
             source = self.directory / name
         else:
-            # The handle is opened per worker after the DataLoader starts.
-            if self.archive is None:
-                self.archive = ZipFile(self.root / f"{self.split}.zip")
-            source = io.BytesIO(self.archive.read(f"{self.split}/{name}"))
+            if not hasattr(self.reader, "archive"):
+                self.reader.archive = ZipFile(self.root / f"{self.split}.zip")
+            source = io.BytesIO(self.reader.archive.read(f"{self.split}/{name}"))
         with Image.open(source) as image:
             return image.convert("RGB")
 
@@ -136,17 +138,18 @@ class CocoDetection(Dataset):
         if photo.size != (width, height):
             raise ValueError(f"Unexpected dimensions for {name}: {photo.size}")
         factor = self.size / max(width, height)
+        random = Random((self.augmentation_seed << 32) ^ image_id)
         if self.train:
-            factor *= float(torch.empty(()).uniform_(0.78, 1.18))
+            factor *= random.uniform(0.78, 1.18)
         scaled_w, scaled_h = max(1, round(width * factor)), max(1, round(height * factor))
         photo = photo.resize((scaled_w, scaled_h), Image.Resampling.BILINEAR)
-        flip = self.train and torch.rand(()).item() < 0.5
+        flip = self.train and random.random() < 0.5
         if flip:
             photo = ImageOps.mirror(photo)
 
         # Larger training images are cropped at a random offset.
-        offset_x = int(torch.randint(max(1, scaled_w - self.size + 1), (1,)).item()) if self.train else 0
-        offset_y = int(torch.randint(max(1, scaled_h - self.size + 1), (1,)).item()) if self.train else 0
+        offset_x = random.randrange(max(1, scaled_w - self.size + 1)) if self.train else 0
+        offset_y = random.randrange(max(1, scaled_h - self.size + 1)) if self.train else 0
         visible_w, visible_h = min(self.size, scaled_w), min(self.size, scaled_h)
         canvas = Image.new("RGB", (self.size, self.size), (114, 114, 114))
         canvas.paste(photo.crop((offset_x, offset_y, offset_x + visible_w, offset_y + visible_h)))

@@ -41,7 +41,7 @@ bash scripts/run_coco_gpu.sh data/coco2017 runs/coco2017-scratch
 
 The CUDA preflight expects a working, compatible PyTorch and TorchVision pair. The dependencies tested on CPU are PyTorch 2.8.0 and TorchVision 0.23.0. Use the GPU image's compatible pair when available. You can download and index the same data on a CPU node first with `bash scripts/fetch_coco2017.sh data/coco2017`.
 
-The default large training recipe covers all 118,287 images for 36 epochs at 640 px with batch size 16. It logs images per second, peak GPU memory and loss from the main run. Estimate training hours from sustained images per second as `118287 × 36 ÷ images_per_second ÷ 3600`, with additional time for validation. On a smaller card, lower the batch size before the first run using `--batch 8`. Resume with the same training settings.
+The default large training recipe covers all 118,287 images for 36 epochs at 640 px with batch size 16. Image loading uses threads and prefetching, so it works on Data Lab containers with small shared-memory mounts. It logs images per second, peak GPU memory and loss from the main run. Estimate training hours from sustained images per second as `118287 × 36 ÷ images_per_second ÷ 3600`, with additional time for validation. On a smaller card, lower the batch size before the first run using `--batch 8`. Resume with the same training settings.
 
 ```bash
 bash scripts/run_coco_gpu.sh data/coco2017 runs/coco2017-scratch --resume
