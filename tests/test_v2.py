@@ -82,6 +82,8 @@ class PreflightTests(unittest.TestCase):
         result = operating_points(coco_reference(data), pred)
         self.assertEqual((result[2]['precision'], result[2]['recall']), (.5, 1.))
         self.assertEqual((result[3]['precision'], result[3]['recall']), (1., 1.))
+        self.assertEqual((result[2]['nonempty_images'], result[2]['complete_nonempty_images']), (1, 1))
+        self.assertEqual(result[-1]['nonempty_with_any_miss'], 1)
         self.assertIsNone(result[-1]['precision'])
         self.assertEqual(operating_points(coco_reference(data), [])[0]['recall'], 0.)
 

@@ -55,22 +55,33 @@ def operating_points(ground, records):
         evaluator.params.areaRng = [evaluator.params.areaRng[0]]
         evaluator.params.areaRngLbl = ['all']
         evaluator.evaluate()
-    scores, matched = [], []
-    objects = 0
+    scores, matched, image_indices = [], [], []
+    image_index = {image_id: i for i, image_id in enumerate(evaluator.params.imgIds)}
+    ground_count = np.zeros(len(image_index), dtype=int)
     for item in evaluator.evalImgs:
         if item is None:
             continue
         keep = ~np.asarray(item['dtIgnore'][0], dtype=bool)
         scores.extend(np.asarray(item['dtScores'])[keep])
         matched.extend(np.asarray(item['dtMatches'][0], dtype=bool)[keep])
-        objects += int(np.count_nonzero(np.asarray(item['gtIgnore']) == 0))
+        idx = image_index[item['image_id']]
+        image_indices.extend([idx] * int(keep.sum()))
+        ground_count[idx] += np.count_nonzero(np.asarray(item['gtIgnore']) == 0)
     scores, matched = np.asarray(scores), np.asarray(matched, dtype=bool)
+    image_indices = np.asarray(image_indices, dtype=int)
+    nonempty = ground_count > 0
+    objects = int(ground_count.sum())
     rows = []
     for threshold in THRESHOLDS:
         selected = scores >= threshold
         count = int(selected.sum())
         true_positives = int((matched & selected).sum())
-        rows.append({'score_threshold': threshold, 'matched': true_positives, 'evaluated_suggestions': count,
+        predicted_by_image = np.bincount(image_indices[selected], minlength=len(image_index))
+        correct_by_image = np.bincount(image_indices[selected & matched], minlength=len(image_index))
+        complete = nonempty & (correct_by_image == ground_count) & (predicted_by_image == correct_by_image)
+        rows.append({'nonempty_images': int(nonempty.sum()), 'complete_nonempty_images': int(complete.sum()),
+                     'nonempty_with_any_miss': int((nonempty & (correct_by_image < ground_count)).sum()),
+                     'score_threshold': threshold, 'matched': true_positives, 'evaluated_suggestions': count,
                      'ground_truth': objects, 'precision': true_positives/count if count else None,
                      'recall': true_positives/objects if objects else None})
     return rows
