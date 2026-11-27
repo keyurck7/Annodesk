@@ -41,10 +41,12 @@ def stage(in_channels, out_channels, blocks):
 
 
 class PyramidDetector(nn.Module):
-    def __init__(self, classes, width=48, *, p2=False):
+    def __init__(self, classes, width=48, *, p2=False, p2_channels=0):
         super().__init__()
         if classes < 1 or width < 16 or width % 16:
             raise ValueError("Use at least one class and a width divisible by 16")
+        if p2_channels and (not p2 or p2_channels < 8 or p2_channels % 8):
+            raise ValueError("A compact stride-four head requires P2 and a width divisible by eight")
         self.entry = nn.Sequential(conv(3, width, stride=2, bias=True), stage(width, width, 2))
         self.stage8 = stage(width, width * 2, 3)
         self.stage16 = stage(width * 2, width * 3, 4)
@@ -59,9 +61,21 @@ class PyramidDetector(nn.Module):
         self.regressor = nn.Conv2d(channels, 4, 3, padding=1)
         self.centerness = nn.Conv2d(channels, 1, 3, padding=1)
         self.p2 = p2
+        self.p2_channels = p2_channels
         if p2:
-            self.lateral4 = conv(width, channels, kernel=1)
-            self.smooth4 = conv(channels, channels)
+            fine = p2_channels or channels
+            self.lateral4 = conv(width, fine, kernel=1)
+            self.project8 = conv(channels, fine, kernel=1) if p2_channels else nn.Identity()
+            self.smooth4 = conv(fine, fine)
+            if p2_channels:
+                self.cls4 = nn.Sequential(conv(fine, fine), nn.Conv2d(fine, classes, 3, padding=1))
+                self.box4 = conv(fine, fine)
+                self.dist4 = nn.Conv2d(fine, 4, 3, padding=1)
+                self.quality4 = nn.Conv2d(fine, 1, 3, padding=1)
+                nn.init.normal_(self.cls4[-1].weight, std=0.01)
+                nn.init.constant_(self.cls4[-1].bias, -4.59512)
+                nn.init.normal_(self.dist4.weight, std=0.01)
+                nn.init.zeros_(self.dist4.bias)
         self.distance_scales = nn.Parameter(torch.ones(len(P2_LAYOUT if p2 else V1_LAYOUT)))
         nn.init.normal_(self.classifier.weight, std=0.01)
         nn.init.constant_(self.classifier.bias, -4.59512)
@@ -77,7 +91,7 @@ class PyramidDetector(nn.Module):
         p16 = l16 + F.interpolate(p32, size=l16.shape[-2:], mode="nearest")
         p8 = l8 + F.interpolate(p16, size=l8.shape[-2:], mode="nearest")
         if self.p2:
-            p4 = self.smooth4(self.lateral4(c4) + F.interpolate(p8, size=c4.shape[-2:], mode="nearest"))
+            p4 = self.smooth4(self.lateral4(c4) + F.interpolate(self.project8(p8), size=c4.shape[-2:], mode="nearest"))
         p8, p16, p32 = (layer(p) for layer, p in zip(self.smooth, (p8, p16, p32), strict=True))
         p64 = self.extra[0](p32)
         p128 = self.extra[1](p64)
@@ -86,6 +100,11 @@ class PyramidDetector(nn.Module):
         if self.p2:
             pyramid.insert(0, p4)
         for level, features in enumerate(pyramid):
+            if level == 0 and self.p2_channels:
+                fine_boxes = self.box4(features)
+                outputs.append((self.cls4(features), self.dist4(fine_boxes) * self.distance_scales[0],
+                                self.quality4(fine_boxes)))
+                continue
             box_features = self.box_tower(features)
             outputs.append((
                 self.classifier(self.cls_tower(features)), self.regressor(box_features) * self.distance_scales[level],

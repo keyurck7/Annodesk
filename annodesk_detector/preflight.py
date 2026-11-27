@@ -25,7 +25,7 @@ def check(args):
     torch.manual_seed(27)
     device = torch.device('cuda')
     dtype = precision(device)
-    data = CocoDetection(args.data, 'train2017', args.size, train=True)
+    data = CocoDetection(args.data, 'train2017', args.size, train=True, photo_augment=args.photo_augment)
     data.augmentation_seed = 28
     full_size = len(data)
     # Worst instance count first, followed by repeatable, ordinary training batches.
@@ -33,7 +33,8 @@ def check(args):
     remaining = [i for i in range(full_size) if i != busiest]
     chosen = [busiest, *Random(27).sample(remaining, args.batch*args.steps - 1)]
     data.rows = [data.rows[i] for i in chosen]
-    model = PyramidDetector(len(data.categories), args.width, p2=args.p2).to(device, memory_format=torch.channels_last)
+    model = PyramidDetector(len(data.categories), args.width, p2=args.p2,
+                            p2_channels=args.p2_channels).to(device, memory_format=torch.channels_last)
     optim = torch.optim.AdamW(model.parameters(), lr=0.0003, weight_decay=0.0001, fused=True)
     scaler = torch.amp.GradScaler('cuda', enabled=dtype == torch.float16)
     model.train()
@@ -66,8 +67,8 @@ def check(args):
         if not all(math.isfinite(r['score']) and all(math.isfinite(v) for v in r['bbox']) for r in predictions):
             raise FloatingPointError('Nonfinite decoded predictions')
     speed = args.batch * (len(times)-1) / sum(times[1:])
-    report = {'gpu': torch.cuda.get_device_name(), 'dtype': str(dtype), 'p2': args.p2, 'width': args.width,
-              'batch': args.batch, 'size': args.size, 'disposable_optimizer_steps': len(times),
+    report = {'gpu': torch.cuda.get_device_name(), 'dtype': str(dtype), 'p2': args.p2, 'p2_channels': args.p2_channels, 'width': args.width,
+              'batch': args.batch, 'size': args.size, 'photo_augment': args.photo_augment, 'disposable_optimizer_steps': len(times),
               'parameters': sum(p.numel() for p in model.parameters()), 'peak_allocated_gib':
               round(torch.cuda.max_memory_allocated()/1024**3, 2), 'peak_reserved_gib':
               round(torch.cuda.max_memory_reserved()/1024**3, 2), 'step_seconds': times,
@@ -80,6 +81,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('data', type=Path)
     parser.add_argument('--width', type=int, default=48)
+    parser.add_argument('--photo-augment', action='store_true')
+    parser.add_argument('--p2-channels', type=int, default=0)
     parser.add_argument('--p2', action='store_true')
     parser.add_argument('--size', type=int, default=640)
     parser.add_argument('--batch', type=int, default=32)

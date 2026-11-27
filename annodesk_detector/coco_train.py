@@ -32,6 +32,8 @@ class Recipe:
     seed: int
     validate_every: int
     p2: bool = False
+    photo_augment: bool = False
+    p2_channels: int = 0
 
 
 def write_json(path, content):
@@ -139,10 +141,11 @@ def train(args):
         raise ValueError("Set --size to a multiple of 32 and at least 320")
     if min(args.epochs, args.batch, args.validate_every, args.log_every) < 1 or args.lr <= 0 or args.workers < 0:
         raise ValueError("Use positive epochs, batch, learning rate and intervals, with nonnegative workers")
-    recipe = Recipe(args.epochs, args.size, args.width, args.batch, args.lr, args.seed, args.validate_every, args.p2)
+    recipe = Recipe(args.epochs, args.size, args.width, args.batch, args.lr, args.seed, args.validate_every,
+                    args.p2, args.photo_augment, args.p2_channels)
     verify_images(args.data)
     hashes = {split: file_hash(args.data / f"index-{split}.json") for split in ("train2017", "val2017")}
-    training = CocoDetection(args.data, "train2017", args.size, train=True)
+    training = CocoDetection(args.data, "train2017", args.size, train=True, photo_augment=recipe.photo_augment)
     validation = CocoDetection(args.data, "val2017", args.size)
     if len(training) != 118287 or len(validation) != 5000:
         raise ValueError("This recipe expects the complete official train and validation splits")
@@ -153,7 +156,8 @@ def train(args):
     torch.manual_seed(args.seed)
     torch.set_num_threads(4)
     torch.set_float32_matmul_precision("high")
-    model = PyramidDetector(len(training.categories), args.width, p2=recipe.p2).to(device, memory_format=torch.channels_last)
+    model = PyramidDetector(len(training.categories), args.width, p2=recipe.p2,
+                            p2_channels=recipe.p2_channels).to(device, memory_format=torch.channels_last)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.0001, fused=True)
     num_steps = math.ceil(len(training) / args.batch)
     warmup = min(1000, num_steps)
@@ -281,7 +285,8 @@ def load_run_checkpoint(path, device):
     if payload.get("format") != CHECKPOINT_FORMAT:
         raise ValueError("Unsupported COCO detector checkpoint")
     recipe = Recipe(**payload["recipe"])
-    model = PyramidDetector(len(payload["categories"]), recipe.width, p2=recipe.p2)
+    model = PyramidDetector(len(payload["categories"]), recipe.width, p2=recipe.p2,
+                            p2_channels=recipe.p2_channels)
     model.load_state_dict(payload["model"])
     return model.to(device).eval(), payload, recipe
 
@@ -350,9 +355,11 @@ def main():
     fit.add_argument("data", type=Path)
     fit.add_argument("output", type=Path)
     fit.add_argument("--epochs", type=int, default=36)
+    fit.add_argument("--photo-augment", action="store_true", help="Add mild camera degradations to training images")
     fit.add_argument("--batch", type=int, default=16)
     fit.add_argument("--size", type=int, default=640)
     fit.add_argument("--width", type=int, default=48)
+    fit.add_argument("--p2-channels", type=int, default=0, help="Compact fine head width, zero shares the coarse heads")
     fit.add_argument("--p2", action="store_true", help="Add a stride-four head for small objects")
     fit.add_argument("--workers", type=int, default=8, help="Image-loading threads; set 0 for serial loading")
     fit.add_argument("--lr", type=float, default=0.0003)

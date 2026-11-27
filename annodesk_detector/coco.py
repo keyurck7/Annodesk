@@ -11,7 +11,7 @@ from threading import local
 from zipfile import ZipFile
 
 import ijson
-from PIL import Image, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 import torch
 from torch.utils.data import Dataset
 from torchvision.transforms.functional import pil_to_tensor
@@ -103,12 +103,29 @@ def load_index(root, split):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def camera_augmentation(image, rng):
+    """Perturb appearance while preserving box geometry and most clean images."""
+    chance = rng.random()
+    if chance < 0.10:
+        return ImageEnhance.Brightness(image).enhance(rng.uniform(0.55, 1.35))
+    if chance < 0.20:
+        return image.filter(ImageFilter.GaussianBlur(radius=rng.uniform(0.35, 1.25)))
+    if chance < 0.30:
+        encoded = io.BytesIO()
+        image.save(encoded, format="JPEG", quality=rng.randint(25, 75))
+        encoded.seek(0)
+        with Image.open(encoded) as jpeg:
+            return jpeg.convert("RGB")
+    return image
+
+
 class CocoDetection(Dataset):
-    def __init__(self, root, split, size, train=False):
+    def __init__(self, root, split, size, train=False, *, photo_augment=False):
         self.root = root
         self.split = split
         self.size = size
         self.train = train
+        self.photo_augment = photo_augment
         document = load_index(root, split)
         self.rows = document["images"]
         self.categories = document["categories"]
@@ -138,7 +155,10 @@ class CocoDetection(Dataset):
         if photo.size != (width, height):
             raise ValueError(f"Unexpected dimensions for {name}: {photo.size}")
         factor = self.size / max(width, height)
-        random = Random((self.augmentation_seed << 32) ^ image_id)
+        seed = (self.augmentation_seed << 32) ^ image_id
+        random = Random(seed)
+        if self.train and self.photo_augment:
+            photo = camera_augmentation(photo, Random(seed ^ 0xA9110))
         if self.train:
             factor *= random.uniform(0.78, 1.18)
         scaled_w, scaled_h = max(1, round(width * factor)), max(1, round(height * factor))

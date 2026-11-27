@@ -1,13 +1,16 @@
 from dataclasses import asdict
 from pathlib import Path
+from random import Random
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
 import numpy as np
 import torch
+from PIL import Image
 
 from annodesk_detector.assignment_audit import assigned_counts
+from annodesk_detector.coco import camera_augmentation
 from annodesk_detector.coco_train import CHECKPOINT_FORMAT, Recipe, coco_reference, load_run_checkpoint
 from annodesk_detector.pyramid import P2_LAYOUT, V1_LAYOUT, PyramidDetector, decode, flatten, losses, match
 from annodesk_detector.robustness import operating_points
@@ -43,11 +46,13 @@ class PreflightTests(unittest.TestCase):
 
     def test_loads_old_and_new_checkpoint_with_matching_predictions(self):
         with TemporaryDirectory() as tmp:
-            for p2 in (False, True):
-                recipe = asdict(Recipe(36, 640, 16, 32, 0.0003, 27, 2, p2))
+            for p2, fine_width in ((False, 0), (True, 0), (True, 8)):
+                recipe = asdict(Recipe(36, 640, 16, 32, 0.0003, 27, 2, p2, False, fine_width))
                 if not p2:
                     del recipe['p2']
-                net = PyramidDetector(1, 16, p2=p2).eval()
+                    del recipe['photo_augment']
+                    del recipe['p2_channels']
+                net = PyramidDetector(1, 16, p2=p2, p2_channels=fine_width).eval()
                 path = Path(tmp) / 'best.pt'
                 torch.save({'format': CHECKPOINT_FORMAT, 'recipe': recipe, 'categories': [{'id': 1}],
                             'model': net.state_dict()}, path)
@@ -55,6 +60,17 @@ class PreflightTests(unittest.TestCase):
                 self.assertEqual(p2, actual.p2)
                 pixels = torch.rand(1, 3, 64, 64)
                 self.assertTrue(torch.equal(net(pixels)[0][0], loaded(pixels)[0][0]))
+
+    def test_camera_augmentation_handles_color_and_geometry_deterministically(self):
+        image = Image.fromarray(np.random.default_rng(27).integers(0, 256, (40, 33, 3), dtype='uint8'))
+        outcomes = set()
+        for seed in range(60):
+            a = camera_augmentation(image, Random(seed))
+            b = camera_augmentation(image, Random(seed))
+            self.assertEqual((a.size, a.mode), (image.size, image.mode))
+            self.assertEqual(a.tobytes(), b.tobytes())
+            outcomes.add(a.tobytes() != image.tobytes())
+        self.assertEqual(outcomes, {True, False})
 
     def test_operating_points_count_empty_images_and_ignore_crowds(self):
         data = SimpleNamespace(categories=[{'id': 1, 'name': 'book'}], rows=[
