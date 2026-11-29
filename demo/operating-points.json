@@ -1,0 +1,19 @@
+{
+  "images": 16,
+  "objects": 12,
+  "negative_images": 4,
+  "counts": {
+    "0.3": {
+      "tp": 6,
+      "fp": 26,
+      "fn": 6,
+      "empty_fp": 4
+    },
+    "0.6": {
+      "tp": 5,
+      "fp": 5,
+      "fn": 7,
+      "empty_fp": 0
+    }
+  }
+}

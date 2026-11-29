@@ -1,0 +1,358 @@
+{
+  "iou": 0.5,
+  "own_threshold": 0.3,
+  "text_threshold": 0.25,
+  "summary": {
+    "wildlife": {
+      "images": 8,
+      "tp": 3,
+      "fp": 13,
+      "fn": 3,
+      "precision": 0.1875,
+      "recall": 0.5,
+      "negative_images": 2,
+      "negative_images_flagged": 1,
+      "median_seconds": 10.398305852500016
+    },
+    "synthetic document": {
+      "images": 2,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_images": 1,
+      "negative_images_flagged": 0,
+      "median_seconds": 9.126112208500103
+    }
+  },
+  "images": [
+    {
+      "domain": "wildlife",
+      "file": "images/c9f19728-f9f4-416b-9851-98c19dc2728d.jpg",
+      "tp": 0,
+      "fp": 7,
+      "fn": 0,
+      "negative": true,
+      "inference_seconds": 11.965882573000044,
+      "predictions": [
+        {
+          "label": 1,
+          "bbox": [
+            891.1277465820312,
+            546.9852294921875,
+            166.28668212890625,
+            172.84796142578125
+          ],
+          "score": 0.5704386234283447,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "0fe8d964-a8e0-4c86-8967-288dff772bd3"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            1266.897705078125,
+            272.6919250488281,
+            611.37890625,
+            794.92236328125
+          ],
+          "score": 0.5008028745651245,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "2c297400-751b-4e31-b331-863eee2a4431"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            1652.232666015625,
+            628.0718994140625,
+            133.44482421875,
+            217.8707275390625
+          ],
+          "score": 0.4576115906238556,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "430a2d6d-c69a-466e-82c2-58fbaddad648"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            100.82252502441406,
+            680.9771728515625,
+            566.5033569335938,
+            366.8660888671875
+          ],
+          "score": 0.3872149586677551,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "7c906f8f-87ed-4957-a515-77fb0932e6a4"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            1427.40478515625,
+            110.2536392211914,
+            124.5015869140625,
+            130.55850219726562
+          ],
+          "score": 0.3534366488456726,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "4f0c5334-957c-46e2-95d0-b00c7d8e6910"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            1415.37255859375,
+            152.86825561523438,
+            127.315673828125,
+            91.54756164550781
+          ],
+          "score": 0.3225969970226288,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "fa1ef611-5f4d-456d-995c-0df873fe6458"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            1530.6959228515625,
+            112.63038635253906,
+            69.5133056640625,
+            118.38900756835938
+          ],
+          "score": 0.3200444281101227,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "7d4bb95c-0ae9-4fc8-9a29-a867f63dbee4"
+        }
+      ]
+    },
+    {
+      "domain": "wildlife",
+      "file": "images/c811378a-66cd-42fc-9f52-f5a333950f19.jpg",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "negative": true,
+      "inference_seconds": 10.402179961999991,
+      "predictions": []
+    },
+    {
+      "domain": "wildlife",
+      "file": "images/1870ac0a-d153-4352-b4b7-ee4ff279c7bd.jpg",
+      "tp": 0,
+      "fp": 0,
+      "fn": 1,
+      "negative": false,
+      "inference_seconds": 10.394431743000041,
+      "predictions": []
+    },
+    {
+      "domain": "wildlife",
+      "file": "images/f499be62-69e9-4951-b9da-8d261e822dca.jpg",
+      "tp": 1,
+      "fp": 1,
+      "fn": 0,
+      "negative": false,
+      "inference_seconds": 8.948798787999976,
+      "predictions": [
+        {
+          "label": 2,
+          "bbox": [
+            911.0819091796875,
+            422.40380859375,
+            742.0595703125,
+            1087.6461181640625
+          ],
+          "score": 0.4144994616508484,
+          "source": "OWLv2",
+          "revision": "cfd3195ba4ea9592eec887ded089f4c08eff231d",
+          "origin": "785b68eb-8a09-45b1-9d04-09376f8d4f44"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            929.8778686523438,
+            422.6959228515625,
+            723.8676147460938,
+            1058.038818359375
+          ],
+          "score": 0.3810441493988037,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "b8cbcedb-6ffe-445f-b932-26dcc99b737e"
+        }
+      ]
+    },
+    {
+      "domain": "wildlife",
+      "file": "images/22b2bc70-efa7-475b-8a10-faa16ca8944a.jpg",
+      "tp": 0,
+      "fp": 4,
+      "fn": 1,
+      "negative": false,
+      "inference_seconds": 10.431890579999845,
+      "predictions": [
+        {
+          "label": 1,
+          "bbox": [
+            500.363525390625,
+            205.1195526123047,
+            315.40557861328125,
+            307.70831298828125
+          ],
+          "score": 0.3605731129646301,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "7423d127-ebbe-4c57-9999-027ce6a7ef4b"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            425.7336730957031,
+            202.2505340576172,
+            496.5966491699219,
+            581.503173828125
+          ],
+          "score": 0.35226109623908997,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "a43aa36d-b246-4d88-962a-64319373d667"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            625.5736694335938,
+            332.0503234863281,
+            204.34161376953125,
+            182.82040405273438
+          ],
+          "score": 0.3344019949436188,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "8b1b9b7c-8b27-4e73-afa5-030444525d55"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            502.987060546875,
+            339.67047119140625,
+            241.7261962890625,
+            170.6868896484375
+          ],
+          "score": 0.3042551577091217,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "71aa3c28-de74-4115-b630-69610c67ff3d"
+        }
+      ]
+    },
+    {
+      "domain": "wildlife",
+      "file": "images/78b59c63-be4f-42d7-97ae-e2f01d378ca5.jpg",
+      "tp": 0,
+      "fp": 0,
+      "fn": 1,
+      "negative": false,
+      "inference_seconds": 8.898578171000054,
+      "predictions": []
+    },
+    {
+      "domain": "wildlife",
+      "file": "images/80ba3951-b383-4153-9f6f-f5256794f990.jpg",
+      "tp": 1,
+      "fp": 1,
+      "fn": 0,
+      "negative": false,
+      "inference_seconds": 10.452712524000162,
+      "predictions": [
+        {
+          "label": 1,
+          "bbox": [
+            1070.8729248046875,
+            1049.3702392578125,
+            263.350341796875,
+            164.736083984375
+          ],
+          "score": 0.7119818329811096,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "e6076358-c3f8-4037-9cd0-486253b33eee"
+        },
+        {
+          "label": 1,
+          "bbox": [
+            532.1339111328125,
+            283.5042419433594,
+            204.55413818359375,
+            224.3070068359375
+          ],
+          "score": 0.30234211683273315,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "725a11c6-0d0e-4855-986d-622f4f5ba4ef"
+        }
+      ]
+    },
+    {
+      "domain": "wildlife",
+      "file": "images/eca82af1-621c-48d5-97e3-856c8677a547.jpg",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "negative": false,
+      "inference_seconds": 8.988497202999952,
+      "predictions": [
+        {
+          "label": 1,
+          "bbox": [
+            809.3467407226562,
+            512.4598388671875,
+            218.67205810546875,
+            170.518310546875
+          ],
+          "score": 0.7935592532157898,
+          "source": "Annodesk",
+          "revision": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32",
+          "origin": "dfe064f6-dafd-4c49-a5e4-32be21d788a8"
+        }
+      ]
+    },
+    {
+      "domain": "synthetic document",
+      "file": "images/inspection-0.png",
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "negative": false,
+      "inference_seconds": 9.336389390000022,
+      "predictions": [
+        {
+          "label": 4,
+          "bbox": [
+            605.5711059570312,
+            870.5752563476562,
+            191.22467041015625,
+            187.67218017578125
+          ],
+          "score": 0.4170721173286438,
+          "source": "OWLv2",
+          "revision": "cfd3195ba4ea9592eec887ded089f4c08eff231d",
+          "origin": "38651c5d-0d2e-4ffe-8ff6-44f37cae5a40"
+        }
+      ]
+    },
+    {
+      "domain": "synthetic document",
+      "file": "images/inspection-1.png",
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "negative": true,
+      "inference_seconds": 8.915835027000185,
+      "predictions": []
+    }
+  ]
+}

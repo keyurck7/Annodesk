@@ -1,0 +1,188 @@
+[
+  {
+    "file": "images/c9f19728-f9f4-416b-9851-98c19dc2728d.jpg",
+    "labels": [
+      "bird",
+      "fox",
+      "rodent"
+    ],
+    "domain": "wildlife",
+    "group": "h500ee05127658",
+    "source": "loc-h500ee05127658/010/865.jpg",
+    "boxes": []
+  },
+  {
+    "file": "images/c811378a-66cd-42fc-9f52-f5a333950f19.jpg",
+    "labels": [
+      "bird",
+      "fox",
+      "rodent"
+    ],
+    "domain": "wildlife",
+    "group": "p800hf12170689",
+    "source": "loc-p800hf12170689/000/907.jpg",
+    "boxes": []
+  },
+  {
+    "file": "images/1870ac0a-d153-4352-b4b7-ee4ff279c7bd.jpg",
+    "labels": [
+      "bird",
+      "fox",
+      "rodent"
+    ],
+    "domain": "wildlife",
+    "group": "h500hg09192827",
+    "source": "loc-h500hg09192827/000/277.jpg",
+    "boxes": [
+      {
+        "category": "fox",
+        "xywh": [
+          0,
+          483,
+          95,
+          188
+        ]
+      }
+    ]
+  },
+  {
+    "file": "images/f499be62-69e9-4951-b9da-8d261e822dca.jpg",
+    "labels": [
+      "bird",
+      "fox",
+      "rodent"
+    ],
+    "domain": "wildlife",
+    "group": "h500ee07133450",
+    "source": "loc-h500ee07133450/003/429.jpg",
+    "boxes": [
+      {
+        "category": "fox",
+        "xywh": [
+          898,
+          413,
+          745,
+          1088
+        ]
+      }
+    ]
+  },
+  {
+    "file": "images/22b2bc70-efa7-475b-8a10-faa16ca8944a.jpg",
+    "labels": [
+      "bird",
+      "fox",
+      "rodent"
+    ],
+    "domain": "wildlife",
+    "group": "h500ee07133550",
+    "source": "loc-h500ee07133550/014/753.jpg",
+    "boxes": [
+      {
+        "category": "rodent",
+        "xywh": [
+          620,
+          235,
+          208,
+          281
+        ]
+      }
+    ]
+  },
+  {
+    "file": "images/78b59c63-be4f-42d7-97ae-e2f01d378ca5.jpg",
+    "labels": [
+      "bird",
+      "fox",
+      "rodent"
+    ],
+    "domain": "wildlife",
+    "group": "h600hi07238492",
+    "source": "loc-h600hi07238492/001/037.jpg",
+    "boxes": [
+      {
+        "category": "rodent",
+        "xywh": [
+          68,
+          690,
+          312,
+          157
+        ]
+      }
+    ]
+  },
+  {
+    "file": "images/80ba3951-b383-4153-9f6f-f5256794f990.jpg",
+    "labels": [
+      "bird",
+      "fox",
+      "rodent"
+    ],
+    "domain": "wildlife",
+    "group": "p800hf09164169",
+    "source": "loc-p800hf09164169/000/616.jpg",
+    "boxes": [
+      {
+        "category": "bird",
+        "xywh": [
+          1061,
+          1056,
+          274,
+          149
+        ]
+      }
+    ]
+  },
+  {
+    "file": "images/eca82af1-621c-48d5-97e3-856c8677a547.jpg",
+    "labels": [
+      "bird",
+      "fox",
+      "rodent"
+    ],
+    "domain": "wildlife",
+    "group": "h500hg09192827",
+    "source": "loc-h500hg09192827/000/270.jpg",
+    "boxes": [
+      {
+        "category": "bird",
+        "xywh": [
+          806,
+          516,
+          221,
+          165
+        ]
+      }
+    ]
+  },
+  {
+    "file": "images/inspection-0.png",
+    "labels": [
+      "QR code"
+    ],
+    "domain": "synthetic document",
+    "group": "template-01",
+    "source": "Annodesk generated fixture",
+    "boxes": [
+      {
+        "category": "QR code",
+        "xywh": [
+          600,
+          873,
+          189,
+          189
+        ]
+      }
+    ]
+  },
+  {
+    "file": "images/inspection-1.png",
+    "labels": [
+      "QR code"
+    ],
+    "domain": "synthetic document",
+    "group": "template-01",
+    "source": "Annodesk generated fixture",
+    "boxes": []
+  }
+]

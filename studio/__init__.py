@@ -1,0 +1,1 @@
+"""Annodesk local annotation studio."""

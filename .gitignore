@@ -5,3 +5,8 @@ data/
 runs/
 *.pt
 *.pth
+
+models/
+studio-data/
+.annodesk-env/
+studio-benchmark.json
