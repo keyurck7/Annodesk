@@ -43,12 +43,14 @@ function bind(id, fn) {
 async function run(fn) {
   if (busy) return;
   busy = true;
+  $("frame").disabled = true;
   try {
     await fn();
   } catch (e) {
     status(e.message);
   } finally {
     busy = false;
+    $("frame").disabled = false;
   }
 }
 const activeLabel = () => Number($("labels").value);
