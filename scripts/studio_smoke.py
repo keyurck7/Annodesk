@@ -78,6 +78,30 @@ def exercise(client: httpx.Client) -> int:
         assert int(masks.area(annotated["segmentation"])) == annotated["area"]
         with Image.open(io.BytesIO(archive.read(image["file_name"]))) as pixels:
             assert pixels.size == (image["width"], image["height"])
+    scene = Path("demo/images/eca82af1-621c-48d5-97e3-856c8677a547.jpg")
+    with Image.open(scene) as image:
+        image.thumbnail((1280, 1280))
+        frame = io.BytesIO()
+        image.convert("RGB").save(frame, format="JPEG", quality=90)
+    files = {"file": ("frame.jpg", frame.getvalue(), "image/jpeg")}
+    video = send(
+        "POST", "/api/video/detect", files=files,
+        data={"clip": uuid4().hex, "video": "smoke.webm", "time_s": 1.25},
+    ).json()
+    assert any(item["name"] == "bird" and item["source"] == "Annodesk"
+               for item in video["detections"]), video["detections"]
+    draft_route = f"{project}/video-samples"
+    form = {"ticket": video["ticket"]}
+    saved = send("POST", draft_route, files=files, data=form).json()
+    assert saved["saved"] and saved["state"] == "suggested"
+    assert send("POST", draft_route, files=files, data=form).json() == {
+        "id": saved["id"], "saved": False,
+    }
+    assert client.post(draft_route, files=files, data={
+        "ticket": video["ticket"] + "x",
+    }).status_code == 422
+    sample = send("GET", f"/api/assets/{saved['id']}").json()
+    assert sample["media"]["video"] == "smoke.webm" and sample["media"]["time_s"] == 1.25
     return pid
 
 
@@ -87,7 +111,7 @@ def main() -> None:
     args = parser.parse_args()
     with httpx.Client(base_url=args.url, timeout=120, trust_env=False) as client:
         pid = exercise(client)
-    print(f"Project {pid} passed CPU readiness, both detectors, mask, review and COCO ZIP.")
+    print(f"Project {pid} passed CPU readiness, both detectors, mask, review, COCO ZIP and video drafts.")
 
 
 if __name__ == "__main__":

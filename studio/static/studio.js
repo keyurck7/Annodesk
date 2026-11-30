@@ -12,7 +12,7 @@ let project,
   dirty = false,
   undo = [],
   busy = false;
-let videoName = "",
+let videoMode = false,
   formAction,
   imageGeneration = 0,
   began = 0,
@@ -60,6 +60,7 @@ async function run(fn) {
   try {
     await fn();
   } catch (e) {
+    if (videoMode) liveStatus(e.message);
     if ($("settings").open) {
       $("formError").textContent = e.message;
       $("formError").hidden = false;
@@ -152,6 +153,7 @@ function refreshControls() {
   $("toolRail").hidden = !hasImage;
   $("zoomBar").hidden = !hasImage;
   $("projects").disabled = busy || !$("projects").options.length || !$("projects").options[0].value;
+  $("openVideo").disabled = busy;
   $("preferences").disabled = busy || !project;
   $("addLabel").disabled = busy || !project;
   $("labels").disabled = busy || !hasLabels;
@@ -160,7 +162,7 @@ function refreshControls() {
   $("draft").disabled = busy || !hasImage;
   $("finish").disabled = busy || !hasImage;
   $("batch").disabled = busy || !hasLabels || !project.assets.some((a) => a.state === "pending");
-  $("frame").disabled = busy || $("video").readyState < 2;
+
   $("undo").disabled = busy || !undo.length;
   $("draw").disabled = busy || !canDraw;
   $("point").disabled = busy || !canDraw;
@@ -240,6 +242,7 @@ function showImageState(state) {
 }
 async function switchProject(id) {
   await leave();
+  if (videoMode) leaveVideo();
   asset = null;
   photo = null;
   shapes = [];
@@ -256,6 +259,7 @@ async function switchProject(id) {
 }
 async function openAsset(id) {
   await leave();
+  if (videoMode) leaveVideo();
   const next = await api("/api/assets/" + id);
   const img = new Image();
   img.src = "/api/assets/" + id + "/pixels";
@@ -776,12 +780,12 @@ $("upload").onchange = (e) => {
 };
 function chooseFile(id) {
   $("importMenu").open = false;
-  if (!project) throw Error("Create a project before importing files.");
+  if (!project && id !== "videoFile") throw Error("Create a project before importing files.");
   $(id).click();
 }
 bind("importImages", () => chooseFile("upload"));
 bind("importVideo", () => chooseFile("videoFile"));
-bind("chooseVideo", () => chooseFile("videoFile"));
+bind("openVideo", () => chooseFile("videoFile"));
 bind("emptyAction", () => project ? chooseFile("upload") : form("project"));
 $("assetFilter").onchange = drawFiles;
 $("labels").onchange = drawLabels;
@@ -797,37 +801,6 @@ async function exampleProject() {
 bind("emptyExample", exampleProject);
 bind("importExamples", exampleProject);
 
-$("videoFile").onchange = (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  e.target.value = "";
-  const video = $("video");
-  if (video.src) URL.revokeObjectURL(video.src);
-  videoName = file.name;
-  video.src = URL.createObjectURL(file);
-  if (!$("videoDialog").open) $("videoDialog").showModal();
-  refreshControls();
-};
-for (const event of ["loadeddata", "emptied", "error"]) {
-  $("video").addEventListener(event, refreshControls);
-}
-$("videoDialog").addEventListener("close", () => $("video").pause());
-bind("frame", async () => {
-  const video = $("video");
-  if (video.readyState < 2) throw Error("Wait until the frame is visible.");
-  await leave();
-  video.pause();
-  const time = video.currentTime, frame = document.createElement("canvas");
-  frame.width = video.videoWidth;
-  frame.height = video.videoHeight;
-  frame.getContext("2d").drawImage(video, 0, 0);
-  const blob = await new Promise((done) => frame.toBlob(done, "image/png"));
-  if (!blob) throw Error("This frame could not be captured.");
-  const added = await upload(new File([blob], videoName + "-" + time.toFixed(3) + ".png"), videoName, time);
-  $("videoDialog").close();
-  $("assetFilter").value = "all";
-  await openAsset(added.id);
-});
 window.addEventListener("beforeunload", (e) => {
   if (dirty) {
     e.preventDefault();
@@ -960,6 +933,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.defaultPrevented || event.target.closest("input, select, textarea, [contenteditable]") ||
       document.querySelector("dialog[open]")) return;
+  if (videoMode) return;
   const target = event.key.toLowerCase(), mod = event.ctrlKey || event.metaKey;
   const keys = { v: "edit", b: "draw", m: "point", h: "pan", "+": "zoomIn",
     "=": "zoomIn", "-": "zoomOut", "0": "fit", arrowleft: "previousImage",
@@ -990,4 +964,4 @@ surface.addEventListener("drop", (event) => {
   const files = [...event.dataTransfer.files];
   run(() => importFiles(files));
 });
-run(() => allProjects());
+const projectStartup = run(() => allProjects());

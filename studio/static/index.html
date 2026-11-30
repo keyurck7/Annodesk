@@ -3,12 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#121b20" />
+    <meta name="theme-color" content="#f6f7fb" />
     <title>Annodesk Studio</title>
     <link rel="stylesheet" href="/static/interface.css" />
     <link rel="stylesheet" href="/static/studio.css" />
     <script defer src="/static/interface.js"></script>
     <script defer src="/static/studio.js"></script>
+    <script defer src="/static/video.js"></script>
   </head>
   <body>
     <header class="topbar">
@@ -26,7 +27,9 @@
         <i data-icon="plus"></i>
       </button>
       <div class="top-spacer"></div>
-      <span class="local"><span></span> Local workspace</span>
+      <span class="local"><span></span> Local inference</span>
+      <button id="reopenVideo" class="bare" hidden aria-label="Return to video"><i data-icon="film"></i><span>Return to clip</span></button>
+      <button id="openVideo" class="primary" aria-label="Open video"><i data-icon="film"></i><span>Open video</span></button>
       <button id="shortcuts" class="icon-button bare" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts (?)">
         <i data-icon="keyboard"></i>
       </button>
@@ -100,6 +103,39 @@
           </div>
         </div>
 
+        <section id="videoDesk" class="video-desk" hidden aria-label="Video playback and annotation">
+          <header class="video-top">
+            <div class="video-title"><span class="video-mode-tag"><span></span> Video</span><h1 id="videoTitle">Video workspace</h1></div>
+            <button id="backToImages" class="bare"><i data-icon="images"></i> Back to images</button>
+          </header>
+          <div class="transport" role="group" aria-label="Video playback">
+            <button id="videoBack" class="icon-button bare" aria-label="Back five seconds" data-tip="Back five seconds (←)"><i data-icon="chevron-left"></i></button>
+            <button id="videoPlay" class="play-control" aria-label="Play video">
+              <span id="playIcon"><i data-icon="play"></i></span><span id="pauseIcon" hidden><i data-icon="pause"></i></span>
+            </button>
+            <button id="videoForward" class="icon-button bare" aria-label="Forward five seconds" data-tip="Forward five seconds (→)"><i data-icon="chevron-right"></i></button>
+            <span id="videoCurrent" class="time">0:00</span>
+            <input id="videoTimeline" type="range" min="0" max="1" step=".01" value="0" aria-label="Seek video" />
+            <span id="videoDuration" class="time">0:00</span>
+            <button id="videoMute" class="icon-button bare" aria-label="Unmute video" data-tip="Mute or unmute">
+              <span id="mutedIcon"><i data-icon="volume-x"></i></span><span id="unmutedIcon" hidden><i data-icon="volume-2"></i></span>
+            </button>
+          </div>
+          <div class="video-surface">
+            <video id="video" preload="auto" playsinline muted aria-label="Video preview"></video>
+            <canvas id="videoOverlay" aria-hidden="true"></canvas>
+            <span id="videoFrameBadge" hidden></span>
+            <div class="video-view-tools">
+              <button id="toggleBoxes" class="icon-button" aria-label="Show or hide predicted boxes" aria-pressed="true" data-tip="Show or hide predicted boxes" data-placement="right"><i data-icon="scan-line"></i></button>
+              <button id="fullscreenVideo" class="icon-button" aria-label="Full screen video" data-tip="Full screen" data-placement="right"><i data-icon="maximize"></i></button>
+            </div>
+          </div>
+          <footer class="video-footer">
+            <span id="videoStatus" role="status" aria-live="polite">Open a clip to begin.</span>
+            <button id="frame" disabled><i data-icon="camera"></i> Edit current frame</button>
+          </footer>
+        </section>
+
         <div id="surface" class="surface">
           <div id="empty" class="empty-state">
             <div class="empty-mark"><i data-icon="scan-line"></i></div>
@@ -107,7 +143,7 @@
             <p id="emptyHint">Projects keep your images, labels, and annotations together.</p>
             <div class="empty-actions">
               <button id="emptyAction" class="primary">New project</button>
-              <button id="emptyExample" class="bare">Try an example <i data-icon="arrow-right"></i></button>
+              <button id="emptyExample" class="bare">Try an image example <i data-icon="arrow-right"></i></button>
             </div>
           </div>
           <canvas id="canvas" aria-label="Image annotation canvas" hidden></canvas>
@@ -139,8 +175,30 @@
       </section>
 
       <aside class="inspector" aria-label="Annotation inspector">
-        <div class="panel-heading"><h2>Labels &amp; objects</h2></div>
-        <section class="inspector-section label-section">
+        <section id="videoInspector" hidden>
+          <div class="panel-heading"><h2>Video objects</h2><span class="tag" id="liveCount">0</span></div>
+          <section class="inspector-section">
+            <label for="videoFocus" class="focus-heading">What should Annodesk look for?</label>
+            <form id="videoFocusForm" class="focus-form">
+              <input id="videoFocus" type="text" maxlength="500" placeholder="e.g. person, red backpack" />
+              <button type="submit">Apply</button>
+            </form>
+            <p class="field-hint">Leave blank to detect common objects automatically.</p>
+            <p id="focusError" class="form-error" role="alert" hidden></p>
+            <div class="focus-state"><span id="videoModeLabel" class="mode-indicator"><span></span> All objects</span><button id="clearVideoFocus" class="bare" type="button" hidden>Clear focus</button></div>
+          </section>
+          <section class="inspector-section live-objects">
+            <h3>Predictions</h3>
+            <p id="liveEmpty">Play the clip to see detections.</p>
+            <div id="liveObjects"></div>
+          </section>
+          <section class="inspector-section export-samples">
+            <button id="saveVideoDrafts" class="primary" disabled><i data-icon="save"></i><span id="draftCount">Save AI drafts</span></button>
+            <p class="field-hint" id="sampleHint">Detected frames can be saved for review and export.</p>
+          </section>
+        </section>
+        <div class="panel-heading image-inspector"><h2>Labels &amp; objects</h2></div>
+        <section class="inspector-section label-section image-inspector">
           <div class="section-row"><h3>Active label</h3><button id="addLabel" class="text-button" disabled><i data-icon="plus"></i> Add</button></div>
           <div class="label-picker">
             <div class="active-label-field">
@@ -151,7 +209,7 @@
             <button id="editLabel" class="icon-button" aria-label="Edit label" data-tip="Edit active label" disabled><i data-icon="pencil"></i></button>
           </div>
         </section>
-        <section class="inspector-section objects-section">
+        <section class="inspector-section objects-section image-inspector">
           <div class="section-row"><h3>Objects</h3><span id="count" class="tag">0</span></div>
           <div id="objects" class="objects"></div>
           <div id="objectsEmpty" class="objects-empty">Draw a box or suggest labels to add an object.</div>
@@ -193,12 +251,6 @@
       <footer class="dialog-footer"><button id="saveThresholds" class="primary"><i data-icon="check"></i> Save thresholds</button></footer>
     </dialog>
 
-    <dialog id="videoDialog" class="video-dialog">
-      <header class="dialog-head"><h2>Capture a video frame</h2><button class="icon-button bare" data-close="videoDialog" aria-label="Close video"><i data-icon="x"></i></button></header>
-      <div class="dialog-body"><video id="video" controls preload="auto" playsinline></video><p>Pause or scrub to the frame you want to annotate.</p></div>
-      <footer class="dialog-footer"><button id="chooseVideo"><i data-icon="film"></i> Open another clip</button><button id="frame" class="primary" disabled><i data-icon="camera"></i> Import current frame</button></footer>
-    </dialog>
-
     <dialog id="shortcutDialog">
       <header class="dialog-head"><h2>Keyboard shortcuts</h2><button class="icon-button bare" data-close="shortcutDialog" aria-label="Close shortcuts"><i data-icon="x"></i></button></header>
       <dl class="dialog-body shortcut-list">
@@ -211,6 +263,7 @@
         <div><dt>Undo edit</dt><dd><kbd>Ctrl/⌘</kbd> <kbd>Z</kbd></dd></div>
         <div><dt>Save draft</dt><dd><kbd>Ctrl/⌘</kbd> <kbd>S</kbd></dd></div>
         <div><dt>Remove selected object</dt><dd><kbd>Delete</kbd></dd></div>
+        <div><dt>Play or pause video</dt><dd><kbd>Space</kbd></dd></div>
         <div><dt>Open shortcuts</dt><dd><kbd>?</kbd></dd></div>
       </dl>
     </dialog>

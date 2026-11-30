@@ -2,7 +2,7 @@ import {
   createIcons, ArrowRight, Camera, Check, ChevronDown, ChevronLeft, ChevronRight,
   CircleCheck, Download, Film, FlaskConical, Folder, Hand, Image, Images, Keyboard,
   Layers, ListFilter, Maximize, Minus, MousePointer2, Pencil, Plus, Save, ScanLine,
-  Settings2, Sparkles, SquareDashed, Tag, Trash2, Undo2, WandSparkles, X,
+  Settings2, Sparkles, SquareDashed, Tag, Trash2, Undo2, WandSparkles, X, Play, Pause, Volume2, VolumeX,
 } from "lucide";
 import { computePosition, flip, offset, shift } from "@floating-ui/dom";
 import "./interface.css";
@@ -14,7 +14,7 @@ createIcons({
     ArrowRight, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
     Download, Film, FlaskConical, Folder, Hand, Image, Images, Keyboard, Layers,
     ListFilter, Maximize, Minus, MousePointer2, Pencil, Plus, Save, ScanLine,
-    Settings2, Sparkles, SquareDashed, Tag, Trash2, Undo2, WandSparkles, X,
+    Settings2, Sparkles, SquareDashed, Tag, Trash2, Undo2, WandSparkles, X, Play, Pause, Volume2, VolumeX,
   },
 });
 

@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 from pycocotools import mask as masks
 import torch
-from torchvision.ops import batched_nms, box_convert
+from torchvision.ops import batched_nms, box_convert, nms
 from transformers import (
     AutoModelForZeroShotObjectDetection,
     AutoProcessor,
@@ -72,7 +72,7 @@ class LocalModels:
         return self.pretrained("sam2", Sam2Model, Sam2Processor)
 
     @torch.inference_mode()
-    def propose(self, image, labels, own_threshold, text_threshold):
+    def propose(self, image, labels, own_threshold, text_threshold, *, native_size=None, text_size=None):
         # A label with a custom description follows the prompt route unless the project
         # explicitly supplies a set of equivalent checkpoint categories.
         model, categories, size, digest = self.detector
@@ -99,6 +99,7 @@ class LocalModels:
                 mapped[names[key]] = label["id"]
         proposals = []
         if mapped:
+            size = native_size or size
             pixels, geometry = prepare_image(image, size)
             w, h = geometry.resized_size
             sample = {
@@ -131,11 +132,15 @@ class LocalModels:
                     label["description"] or f"a photo of a {label['name']}"
                     for label in group
                 ]
+                options = (
+                    {"images_kwargs": {"size": {"height": text_size, "width": text_size}}}
+                    if text_size else {}
+                )
                 inputs = processor(
-                    images=image, text=[prompts], return_tensors="pt"
+                    images=image, text=[prompts], return_tensors="pt", **options,
                 ).to(self.device)
-                raw = processor.post_process_object_detection(
-                    owl(**inputs),
+                raw = processor.post_process_grounded_object_detection(
+                    owl(**inputs, interpolate_pos_encoding=bool(text_size)),
                     threshold=text_threshold,
                     target_sizes=[(image.height, image.width)],
                 )[0]
@@ -160,6 +165,45 @@ class LocalModels:
                         )
                     )
         return proposals
+
+    @torch.inference_mode()
+    def video_candidates(self, image, prompts):
+        _, categories, size, _ = self.detector
+        known = {item["name"].casefold(): item["name"] for item in categories}
+        names = prompts or list(known.values())
+        labels = [
+            {
+                "id": index,
+                "name": name,
+                "coco": [known[name.casefold()]] if name.casefold() in known else [],
+                "description": "" if name.casefold() in known else name,
+            }
+            for index, name in enumerate(names)
+        ]
+        native_threshold = 0.32 if prompts else 0.38
+        text_threshold = 0.25
+        rows = sorted(
+            self.propose(
+                image, labels, native_threshold, text_threshold,
+                native_size=min(size, 512), text_size=512,
+            ),
+            key=lambda row: row["score"],
+            reverse=True,
+        )
+        rows = [row for row in rows if min(row["bbox"][2:]) > 0]
+        if not prompts and rows:
+            boxes = box_convert(torch.tensor([row["bbox"] for row in rows]), "xywh", "xyxy")
+            kept = nms(boxes, torch.tensor([row["score"] for row in rows]), 0.78)
+            rows = [rows[i] for i in kept.tolist()]
+        return [
+            {
+                **row,
+                "name": labels[row["label"]]["name"],
+                "description": labels[row["label"]]["description"],
+                "threshold": native_threshold if row["source"] == "Annodesk" else text_threshold,
+            }
+            for row in rows[:24]
+        ]
 
     @torch.inference_mode()
     def segment(self, image, box=None, point=None):

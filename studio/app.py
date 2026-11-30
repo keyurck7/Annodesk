@@ -18,6 +18,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 from .models import LocalModels
+from .video import focus_prompts, issue_ticket, read_frame, verify_ticket
 
 ROOT = Path(os.environ.get("ANNODESK_DATA", "studio-data"))
 ROOT.mkdir(parents=True, exist_ok=True)
@@ -60,6 +61,8 @@ with db() as c:
       height INTEGER, media TEXT, annotations TEXT DEFAULT '[]', state TEXT DEFAULT 'pending', revision INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS proposal(id TEXT PRIMARY KEY, asset INTEGER REFERENCES asset, kind TEXT, payload TEXT);
     CREATE TABLE IF NOT EXISTS event(asset INTEGER REFERENCES asset, ts TEXT DEFAULT CURRENT_TIMESTAMP, payload TEXT);
+    CREATE TABLE IF NOT EXISTS video_sample(project INTEGER REFERENCES project, clip TEXT, time_ms INTEGER,
+      asset INTEGER REFERENCES asset, PRIMARY KEY(project,clip,time_ms));
     """)
 
 
@@ -303,6 +306,96 @@ def upload(
             ),
         ).lastrowid
         return {"id": aid}
+
+
+@app.post("/api/video/detect")
+def detect_video(
+    file: UploadFile = File(),
+    clip: str = Form(pattern=r"^[a-f0-9]{32}$"),
+    video: str = Form(min_length=1, max_length=255),
+    time_s: float = Form(ge=0, le=10_000_000),
+    focus: str = Form("", max_length=500),
+):
+    photo, digest = read_frame(file)
+    prompts = focus_prompts(focus)
+    if not models.lock.acquire(blocking=False):
+        raise HTTPException(429, "Local models are busy. Playback will retry.")
+    try:
+        started = perf_counter()
+        detections = models.video_candidates(photo, prompts)
+        seconds = perf_counter() - started
+    except (FileNotFoundError, OSError) as error:
+        raise HTTPException(503, "The local video detector is unavailable.") from error
+    finally:
+        models.lock.release()
+    filename = video.replace("\\", "/").rsplit("/", 1)[-1] or "Video"
+    media = {
+        "clip": clip,
+        "video": filename,
+        "time_s": time_s,
+        "focus": prompts,
+    }
+    return {
+        "size": list(photo.size),
+        "time_s": time_s,
+        "detections": detections,
+        "seconds": round(seconds, 3),
+        "ticket": issue_ticket({"digest": digest, "media": media, "detections": detections}),
+    }
+
+
+@app.post("/api/projects/{pid}/video-samples")
+def save_video_sample(
+    pid: int, file: UploadFile = File(), ticket: str = Form(max_length=60_000)
+):
+    photo, digest = read_frame(file)
+    payload = verify_ticket(ticket, digest)
+    clip, time_s = payload["media"]["clip"], payload["media"]["time_s"]
+    time_ms = round(time_s * 1000)
+    media = {**payload["media"], "sampled_by": "Annodesk video preview"}
+    width, height = photo.size
+    buffer = io.BytesIO()
+    photo.save(buffer, format="PNG")
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        one(c, "SELECT id FROM project WHERE id=?", (pid,))
+        existing = c.execute(
+            "SELECT asset FROM video_sample WHERE project=? AND clip=? AND time_ms=?",
+            (pid, clip, time_ms),
+        ).fetchone()
+        if existing:
+            return {"id": existing["asset"], "saved": False}
+        aid = c.execute(
+            "INSERT INTO asset(project,name,pixels,width,height,media) VALUES(?,?,?,?,?,?)",
+            (
+                pid, f"{media['video']} · {time_s:.3f}s.png",
+                buffer.getvalue(), width, height, json.dumps(media),
+            ),
+        ).lastrowid
+        schema = {label["name"].casefold(): label for label in labels(c, pid)}
+        shapes = []
+        for detection in payload["detections"]:
+            name = detection["name"]
+            key = name.casefold()
+            if key not in schema:
+                lid = c.execute(
+                    "INSERT INTO label(project,name,description,coco) VALUES(?,?,?,?)",
+                    (pid, name, detection["description"], "[]"),
+                ).lastrowid
+                schema[key] = {"id": lid, "name": name, "description": detection["description"], "coco": []}
+            label = schema[key]
+            proposal = {
+                **detection, "label": label["id"],
+                "bbox": checked_box(detection["bbox"], {"width": width, "height": height}),
+                "project_label": {key: label[key] for key in ("name", "description", "coco")},
+                "video_time_s": time_s,
+            }
+            origin = record(c, aid, "box", proposal)
+            shapes.append({**proposal, "origin": origin, "mask": None, "proposal": proposal})
+        state = "suggested" if shapes else "pending"
+        c.execute("UPDATE asset SET annotations=?,state=? WHERE id=?", (json.dumps(shapes), state, aid))
+        c.execute("INSERT INTO video_sample VALUES(?,?,?,?)", (pid, clip, time_ms, aid))
+        return {"id": aid, "saved": True, "state": state}
 
 
 @app.get("/api/assets/{aid}")
