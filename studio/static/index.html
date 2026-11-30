@@ -3,125 +3,217 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Annodesk · Annotation studio</title>
+    <meta name="theme-color" content="#121b20" />
+    <title>Annodesk Studio</title>
+    <link rel="stylesheet" href="/static/interface.css" />
     <link rel="stylesheet" href="/static/studio.css" />
+    <script defer src="/static/interface.js"></script>
+    <script defer src="/static/studio.js"></script>
   </head>
   <body>
-    <header>
-      <span class="logo">A<span>n</span></span
-      ><strong>Annodesk</strong><span class="divider"></span
-      ><span>Annotation studio</span
-      ><span id="status" role="status" aria-live="polite">Local workspace</span>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Annodesk Studio home">
+        <span class="brand-mark"><i data-icon="scan-line"></i></span>
+        <strong>Annodesk<span> Studio</span></strong>
+      </a>
+      <span class="top-divider" aria-hidden="true"></span>
+      <div class="project-switch">
+        <i data-icon="folder"></i>
+        <select id="projects" aria-label="Current project" disabled></select>
+        <i data-icon="chevron-down"></i>
+      </div>
+      <button id="newProject" class="icon-button bare" aria-label="New project" data-tip="New project">
+        <i data-icon="plus"></i>
+      </button>
+      <div class="top-spacer"></div>
+      <span class="local"><span></span> Local workspace</span>
+      <button id="shortcuts" class="icon-button bare" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts (?)">
+        <i data-icon="keyboard"></i>
+      </button>
+      <button id="preferences" class="icon-button bare" aria-label="Settings" data-tip="Annotation settings">
+        <i data-icon="settings-2"></i>
+      </button>
+      <details class="popup" id="exportMenu">
+        <summary class="button" id="exportTrigger" aria-label="Export project">
+          <i data-icon="download"></i><span>Export</span><i data-icon="chevron-down"></i>
+        </summary>
+        <div class="popup-body align-right">
+          <div class="menu-caption">COCO ZIP</div>
+          <a id="export" class="menu-row" href="#"
+            ><i data-icon="circle-check"></i><span>Reviewed images<small>Includes approved empty images</small></span></a
+          >
+          <button id="exportAI" class="menu-row">
+            <i data-icon="sparkles"></i><span>Include AI drafts<small>Also includes unreviewed suggestions</small></span>
+          </button>
+        </div>
+      </details>
     </header>
-    <main>
-      <aside>
-        <h2>Project</h2>
-        <select id="projects" aria-label="Current project"></select
-        ><button id="newProject">New project</button>
-        <h2>Images</h2>
-        <label class="upload"
-          >Import images<input
-            id="upload"
-            type="file"
-            multiple
-            accept="image/*" /></label
-        ><label class="upload secondary"
-          >Open video<input
-            id="videoFile"
-            type="file"
-            accept="video/*" /></label
-        ><video id="video" controls hidden></video
-        ><button id="frame" hidden>Import current frame</button
-        ><button id="batch">Auto-label batch</button>
+
+    <main class="workspace">
+      <aside class="files" aria-label="Project images">
+        <div class="panel-heading">
+          <div class="heading-text"><h2>Images</h2><span id="imageCount" class="tag">0</span></div>
+          <details class="popup" id="importMenu">
+            <summary class="button import-trigger" id="importTrigger"><i data-icon="plus"></i> Import</summary>
+            <div class="popup-body">
+              <button id="importImages" class="menu-row"><i data-icon="images"></i><span>Upload images</span></button>
+              <button id="importVideo" class="menu-row"><i data-icon="film"></i><span>Capture video frames</span></button>
+              <button id="importExamples" class="menu-row"><i data-icon="flask-conical"></i><span>Load example project</span></button>
+            </div>
+          </details>
+        </div>
+        <div id="fileControls" class="file-controls" hidden>
+          <label class="filter-field">
+            <i data-icon="list-filter"></i>
+            <select id="assetFilter" aria-label="Filter images">
+              <option value="all">All images</option>
+              <option value="work">Needs review</option>
+              <option value="reviewed">Reviewed</option>
+            </select>
+            <i data-icon="chevron-down"></i>
+          </label>
+          <button id="batch" class="icon-button bare" aria-label="Auto-label pending images" data-tip="Suggest labels on pending images" disabled>
+            <i data-icon="layers"></i>
+          </button>
+        </div>
         <nav id="assets" aria-label="Images"></nav>
+        <div id="fileEmpty" class="file-empty"><i data-icon="image"></i><span>No images yet</span></div>
+        <div class="project-progress" id="projectProgress" hidden>
+          <div><span>Reviewed</span><strong id="reviewCount">0 / 0</strong></div>
+          <progress id="reviewProgress" value="0" max="1" aria-label="Images reviewed"></progress>
+        </div>
+        <input id="upload" type="file" multiple accept="image/*" hidden />
+        <input id="videoFile" type="file" accept="video/*" hidden />
       </aside>
-      <section class="stage">
+
+      <section class="stage" aria-label="Annotation editor">
         <div class="stage-head">
-          <div>
-            <small id="assetState">Workspace</small>
-            <h1 id="title">Choose a project</h1>
+          <div class="image-meta">
+            <span class="state-pill" id="assetState">Workspace</span>
+            <h1 id="title">No project selected</h1>
+            <span class="image-size" id="imageSize"></span>
           </div>
-          <button class="accent" id="auto">Auto-label</button>
+          <div class="stage-actions" id="stageActions" hidden>
+            <button id="auto" class="ai-button" disabled><i data-icon="sparkles"></i><span>Suggest labels</span></button>
+            <button id="draft" class="icon-button" aria-label="Save draft" data-tip="Save draft (Ctrl+S)" disabled><i data-icon="save"></i></button>
+            <button id="finish" class="primary" disabled><i data-icon="check"></i><span>Mark reviewed</span></button>
+          </div>
         </div>
-        <div id="surface">
-          <div id="empty">Import an image to begin.</div>
-          <canvas
-            id="canvas"
-            aria-label="Image annotation canvas"
-            hidden
-          ></canvas>
+
+        <div id="surface" class="surface">
+          <div id="empty" class="empty-state">
+            <div class="empty-mark"><i data-icon="scan-line"></i></div>
+            <h2 id="emptyTitle">Create a project to start</h2>
+            <p id="emptyHint">Projects keep your images, labels, and annotations together.</p>
+            <div class="empty-actions">
+              <button id="emptyAction" class="primary">New project</button>
+              <button id="emptyExample" class="bare">Try an example <i data-icon="arrow-right"></i></button>
+            </div>
+          </div>
+          <canvas id="canvas" aria-label="Image annotation canvas" hidden></canvas>
+          <div id="toolRail" class="tool-rail" hidden role="toolbar" aria-label="Annotation tools">
+            <button id="edit" class="icon-button" aria-label="Select or resize" aria-pressed="false" data-tip="Select and resize (V)" data-placement="right"><i data-icon="mouse-pointer-2"></i></button>
+            <button id="draw" class="icon-button" aria-label="Draw box" aria-pressed="true" data-tip="Draw box (B)" data-placement="right"><i data-icon="square-dashed"></i></button>
+            <button id="point" class="icon-button" aria-label="Click to mask" aria-pressed="false" data-tip="Click to mask (M)" data-placement="right"><i data-icon="wand-sparkles"></i></button>
+            <button id="pan" class="icon-button" aria-label="Pan" aria-pressed="false" data-tip="Pan (H or hold Space)" data-placement="right"><i data-icon="hand"></i></button>
+            <span class="rail-divider"></span>
+            <button id="undo" class="icon-button" aria-label="Undo" data-tip="Undo (Ctrl+Z)" data-placement="right" disabled><i data-icon="undo-2"></i></button>
+          </div>
+          <div id="zoomBar" class="zoom-bar" hidden role="toolbar" aria-label="Zoom controls">
+            <button id="zoomOut" class="icon-button bare" aria-label="Zoom out" data-tip="Zoom out (−)"><i data-icon="minus"></i></button>
+            <output id="zoomValue" aria-label="Zoom level">100%</output>
+            <button id="zoomIn" class="icon-button bare" aria-label="Zoom in" data-tip="Zoom in (+)"><i data-icon="plus"></i></button>
+            <span class="zoom-divider"></span>
+            <button id="fit" class="icon-button bare" aria-label="Fit image" data-tip="Fit image (0)"><i data-icon="maximize"></i></button>
+          </div>
         </div>
-        <div class="tools">
-          <button id="draw" aria-pressed="true">Draw box</button
-          ><button id="edit" aria-pressed="false">Move / resize</button
-          ><button id="point" aria-pressed="false">Point to mask</button
-          ><button id="refine">Refine box to mask</button>
-        </div>
-        <div class="actions">
-          <button id="draft">Save draft</button
-          ><button id="finish" class="primary">Finish image</button
-          ><a id="export">Export reviewed</a
-          ><button id="exportAI">Export with AI drafts</button>
-        </div>
+
+        <footer class="stage-footer">
+          <p id="status" role="status" aria-live="polite"><span>Choose a project or try the example.</span></p>
+          <div class="pagination" id="pagination" hidden>
+            <button id="previousImage" class="icon-button bare" aria-label="Previous image" data-tip="Previous image (←)"><i data-icon="chevron-left"></i></button>
+            <span id="imageIndex"></span>
+            <button id="nextImage" class="icon-button bare" aria-label="Next image" data-tip="Next image (→)"><i data-icon="chevron-right"></i></button>
+          </div>
+        </footer>
       </section>
-      <aside class="right">
-        <h2>Project labels</h2>
-        <select id="labels" aria-label="Active label"></select>
-        <div class="pair">
-          <button id="addLabel">Add label</button
-          ><button id="editLabel">Edit label</button>
-        </div>
-        <h2>Annotations <span id="count">0</span></h2>
-        <div id="objects"></div>
-        <div class="pair">
-          <button id="relabel">Relabel</button
-          ><button id="remove">Remove</button>
-        </div>
-        <button id="undo">Undo edit</button>
-        <details>
-          <summary>Suggestion thresholds</summary>
-          <label
-            >Annodesk<input
-              id="ownThreshold"
-              type="number"
-              min=".01"
-              max=".99"
-              step=".01"
-              value=".30" /></label
-          ><label
-            >Text prompts<input
-              id="textThreshold"
-              type="number"
-              min=".01"
-              max=".99"
-              step=".01"
-              value=".25"
-          /></label>
-        </details>
+
+      <aside class="inspector" aria-label="Annotation inspector">
+        <div class="panel-heading"><h2>Labels &amp; objects</h2></div>
+        <section class="inspector-section label-section">
+          <div class="section-row"><h3>Active label</h3><button id="addLabel" class="text-button" disabled><i data-icon="plus"></i> Add</button></div>
+          <div class="label-picker">
+            <div class="active-label-field">
+              <span id="labelSwatch" class="swatch"></span>
+              <select id="labels" aria-label="Active label" disabled><option value="">Add your first label</option></select>
+              <i data-icon="chevron-down"></i>
+            </div>
+            <button id="editLabel" class="icon-button" aria-label="Edit label" data-tip="Edit active label" disabled><i data-icon="pencil"></i></button>
+          </div>
+        </section>
+        <section class="inspector-section objects-section">
+          <div class="section-row"><h3>Objects</h3><span id="count" class="tag">0</span></div>
+          <div id="objects" class="objects"></div>
+          <div id="objectsEmpty" class="objects-empty">Draw a box or suggest labels to add an object.</div>
+          <div id="selectionTools" class="selection-tools" hidden>
+            <button id="refine"><i data-icon="wand-sparkles"></i> Refine mask</button>
+            <button id="relabel"><i data-icon="tag"></i> Apply active label</button>
+            <button id="remove" class="icon-button delete" aria-label="Remove object" data-tip="Remove selected object (Delete)"><i data-icon="trash-2"></i></button>
+          </div>
+        </section>
       </aside>
     </main>
+
     <dialog id="settings">
       <form method="dialog" id="config">
-        <h2 id="formTitle"></h2>
-        <label>Name<input id="fieldName" required maxlength="150" /></label>
-        <div id="labelFields">
-          <label
-            >Visual description for text detection<input
-              id="description"
-              maxlength="200"
-              placeholder="A square printed QR code" /></label
-          ><label
-            >Use Annodesk for these equivalent COCO classes<input
-              id="aliases"
-              placeholder="car, bus, truck"
-          /></label>
+        <header class="dialog-head"><h2 id="formTitle"></h2><button type="button" id="cancel" class="icon-button bare" aria-label="Close"><i data-icon="x"></i></button></header>
+        <div class="dialog-body">
+          <label>Name<input id="fieldName" required maxlength="150" placeholder="Name" /></label>
+          <div id="labelFields">
+            <label>What does it look like? <small>Optional</small><input id="description" maxlength="200" placeholder="A printed square QR code" /></label>
+            <details class="advanced">
+              <summary>Use a known detector class</summary>
+              <label>Equivalent COCO classes<input id="aliases" placeholder="car, bus, truck" /></label>
+            </details>
+          </div>
+          <p id="formError" class="form-error" role="alert" hidden></p>
         </div>
-        <div class="pair">
-          <button type="button" id="cancel">Cancel</button
-          ><button type="submit" class="primary">Save</button>
-        </div>
+        <footer class="dialog-footer"><button type="submit" class="primary"><i data-icon="check"></i> Save</button></footer>
       </form>
     </dialog>
-    <script src="/static/studio.js" defer></script>
+
+    <dialog id="modelSettings">
+      <header class="dialog-head"><h2>Annotation settings</h2><button class="icon-button bare" data-close="modelSettings" aria-label="Close settings"><i data-icon="x"></i></button></header>
+      <div class="dialog-body">
+        <p>Raise a threshold to show fewer suggestions. Settings apply to the current project.</p>
+        <label>Known classes<input id="ownThreshold" type="number" min=".01" max=".99" step=".01" value=".30" /></label>
+        <label>Text prompts<input id="textThreshold" type="number" min=".01" max=".99" step=".01" value=".25" /></label>
+        <p id="thresholdError" class="form-error" role="alert" hidden></p>
+      </div>
+      <footer class="dialog-footer"><button id="saveThresholds" class="primary"><i data-icon="check"></i> Save thresholds</button></footer>
+    </dialog>
+
+    <dialog id="videoDialog" class="video-dialog">
+      <header class="dialog-head"><h2>Capture a video frame</h2><button class="icon-button bare" data-close="videoDialog" aria-label="Close video"><i data-icon="x"></i></button></header>
+      <div class="dialog-body"><video id="video" controls preload="auto" playsinline></video><p>Pause or scrub to the frame you want to annotate.</p></div>
+      <footer class="dialog-footer"><button id="chooseVideo"><i data-icon="film"></i> Open another clip</button><button id="frame" class="primary" disabled><i data-icon="camera"></i> Import current frame</button></footer>
+    </dialog>
+
+    <dialog id="shortcutDialog">
+      <header class="dialog-head"><h2>Keyboard shortcuts</h2><button class="icon-button bare" data-close="shortcutDialog" aria-label="Close shortcuts"><i data-icon="x"></i></button></header>
+      <dl class="dialog-body shortcut-list">
+        <div><dt>Select and resize</dt><dd><kbd>V</kbd></dd></div>
+        <div><dt>Draw box</dt><dd><kbd>B</kbd></dd></div>
+        <div><dt>Click to mask</dt><dd><kbd>M</kbd></dd></div>
+        <div><dt>Pan canvas</dt><dd><kbd>H</kbd> or <kbd>Space</kbd></dd></div>
+        <div><dt>Zoom and fit</dt><dd><kbd>−</kbd> <kbd>+</kbd> <kbd>0</kbd></dd></div>
+        <div><dt>Previous or next image</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
+        <div><dt>Undo edit</dt><dd><kbd>Ctrl/⌘</kbd> <kbd>Z</kbd></dd></div>
+        <div><dt>Save draft</dt><dd><kbd>Ctrl/⌘</kbd> <kbd>S</kbd></dd></div>
+        <div><dt>Remove selected object</dt><dd><kbd>Delete</kbd></dd></div>
+        <div><dt>Open shortcuts</dt><dd><kbd>?</kbd></dd></div>
+      </dl>
+    </dialog>
+    <div id="toolTip" role="tooltip" hidden></div>
   </body>
 </html>

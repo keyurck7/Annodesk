@@ -16,6 +16,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Verify the bundled interface
+        run: |
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+          git diff --exit-code -- studio/static/interface.css studio/static/interface.js
       - name: Validate configuration and build
         run: |
           docker compose config --quiet

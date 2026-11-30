@@ -18,11 +18,15 @@ To run the same server directly on a host with Python 3.11 or 3.12, place the sa
 
 ## First project
 
-1. Create a project, then add its labels. A plain label such as `bus` uses the checkpoint category with the same name. To name a project class differently, enter an equivalent COCO category or an explicit set such as `car, bus, truck`. Define `vehicle` according to what this project counts. An optional visual description sends a label through text detection when its explicit mapping is blank. Use a description for a more restrictive definition such as a person walking on a street. Category names come from the checkpoint.
-2. Import raster images. For a video, open the clip, seek to a frame and choose **Import current frame**. Annodesk records the video filename and time. Each imported frame goes through the same model and editor as a still image. Frames persist as PNGs.
-3. Use **Auto-label** on an empty canvas or **Auto-label batch** for all pending images. The batch stores each image's result as it finishes. Rerunning resumes from pending images. Project thresholds control proposals separately for each detector. A frame with no proposals stays identifiable.
-4. Draw or move a box, drag its lower-right corner to resize, relabel it or remove it. **Refine box to mask** uses the selected box. **Point to mask** uses the active class and a click on the object. Undo restores the previous geometry. Moving a mask-derived box converts it into an editable box.
-5. **Finish image** saves all visible annotations together. An empty canvas prompts for a confirmed negative. **Export reviewed** includes finished images and confirmed negatives. **Export with AI drafts** also includes unreviewed batch proposals. The provenance file records their states. Pending images and unresolved zero-prediction images are excluded from both datasets and listed in the audit. Save drafts to revisit work. Edits from a stale tab receive a conflict response.
+Select **Try an example** on the welcome screen to open two synthetic inspection sheets with a QR code label ready to use. Choose **Suggest labels** and inspect the result in the right sidebar.
+
+1. Select **New project** in the top bar and name it. Use **Import → Upload images**, drop rasters onto the canvas, or use **Capture video frames**. The video dialog lets you pause or scrub before importing a frame as a PNG. The frame records the video name and time.
+2. Add a label in **Labels & objects**. A plain label such as `bus` uses the checkpoint category with the same name. Set an optional visual description for an unrecognized or narrow label. In **Use a known detector class**, you can map a project label like `vehicle` to an explicit set such as `car, bus, truck`.
+3. Click **Suggest labels** for the current image, or use the stacked-layers button beside the file filter for all pending images. Use the rail to select, draw a box, click for a mask, or pan. Scroll or use the zoom buttons. Drag any corner of a selected box to resize it. **Refine mask** and **Remove object** appear when an object is selected. Use **?** or the keyboard icon to see shortcuts.
+4. Choose **Mark reviewed** to save the image as complete. An empty canvas prompts for confirmation. Use the footer arrows and the **Needs review** filter to navigate. The progress bar tracks completed images; **Save draft** keeps work in progress.
+5. Open **Export** to download a COCO ZIP with reviewed images, or include AI drafts. Pending images and unresolved zero-prediction images are listed in the audit and excluded from the dataset. The provenance file records what was included. A stale edit receives a conflict response.
+
+Model thresholds are under **Annotation settings** in the top bar. The application uses packaged [Lucide](https://lucide.dev/) icons, [Floating UI](https://floating-ui.com/) tooltips and [Inter](https://rsms.me/inter/). To rebuild these browser assets after changing their source, run `npm ci --prefix frontend` followed by `npm run build --prefix frontend`. Docker serves the checked-in bundle, so reviewers only need Compose.
 
 ## Evaluation
 

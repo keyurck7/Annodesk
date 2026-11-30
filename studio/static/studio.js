@@ -19,10 +19,23 @@ let videoName = "",
   actions = 0,
   usedAI = false,
   modelWait = 0;
+const surface = $("surface");
+const view = { scale: 1, x: 0, y: 0 };
+let spacePan = false, panDrag = null;
+const reviewed = (state) => state === "done" || state === "empty";
+const stateNames = {
+  pending: "To annotate",
+  draft: "Draft",
+  suggested: "AI draft",
+  "no suggestions": "Needs review",
+  done: "Reviewed",
+  empty: "Reviewed · empty",
+};
 const maskCache = new Map(),
   palette = ["#7ef3a8", "#ffd071", "#66daff", "#e9a0ff", "#ff9899"];
-function status(s) {
+function status(s, kind = "") {
   $("status").textContent = s;
+  $("status").dataset.kind = kind;
 }
 async function api(path, method = "GET", body) {
   const multipart = body instanceof FormData;
@@ -43,24 +56,122 @@ function bind(id, fn) {
 async function run(fn) {
   if (busy) return;
   busy = true;
-  $("frame").disabled = true;
+  refreshControls();
   try {
     await fn();
   } catch (e) {
-    status(e.message);
+    if ($("settings").open) {
+      $("formError").textContent = e.message;
+      $("formError").hidden = false;
+    } else if ($("modelSettings").open) {
+      $("thresholdError").textContent = e.message;
+      $("thresholdError").hidden = false;
+    }
+    status(e.message, "error");
   } finally {
     busy = false;
-    $("frame").disabled = false;
+    refreshControls();
   }
 }
 const activeLabel = () => Number($("labels").value);
 const labelName = (id) => project?.labels.find((l) => l.id === id)?.name || "";
-function itemButton(container, text, chosen, fn, cls) {
-  const b = document.createElement("button");
-  b.textContent = text;
-  b.className = cls + (chosen ? " active" : "");
-  b.onclick = () => run(fn);
-  container.append(b);
+function span(className, text) {
+  const node = document.createElement("span");
+  node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+function swatch(id) {
+  const dot = span("swatch");
+  dot.style.setProperty("--swatch", color(id));
+  return dot;
+}
+function color(id) {
+  return palette[id % palette.length];
+}
+function button(className, fn) {
+  const node = document.createElement("button");
+  node.type = "button";
+  node.className = className;
+  node.onclick = () => run(fn);
+  return node;
+}
+function visibleAssets() {
+  const filter = $("assetFilter").value;
+  return (project?.assets || []).filter((a) =>
+    filter === "all" || (filter === "reviewed") === reviewed(a.state),
+  );
+}
+function drawFiles() {
+  const list = visibleAssets();
+  $("assets").replaceChildren();
+  for (const a of list) {
+    const selected = a.id === asset?.id;
+    const row = button(selected ? "file-card active" : "file-card", () => openAsset(a.id));
+    row.title = a.name;
+    if (selected) row.setAttribute("aria-current", "true");
+    const thumb = document.createElement("img");
+    thumb.src = "/api/assets/" + a.id + "/thumbnail";
+    thumb.alt = "";
+    thumb.loading = "lazy";
+    const info = span("file-info");
+    const state = span("file-status", stateNames[a.state] || a.state);
+    state.dataset.state = a.state;
+    info.append(span("file-name", a.name), state);
+    row.append(thumb, info);
+    $("assets").append(row);
+  }
+  const total = project?.assets.length || 0;
+  const complete = project?.assets.filter((a) => reviewed(a.state)).length || 0;
+  $("fileEmpty").hidden = list.length > 0;
+  $("fileEmpty").querySelector("span").textContent = total ? "No matching images" : "No images yet";
+  $("fileControls").hidden = !total;
+  $("imageCount").textContent = total;
+  $("projectProgress").hidden = !total;
+  $("reviewCount").textContent = complete + " / " + total;
+  $("reviewProgress").max = total || 1;
+  $("reviewProgress").value = complete;
+  updatePagination();
+}
+function drawLabels() {
+  const current = activeLabel();
+  $("labelSwatch").style.setProperty("--swatch", current ? color(current) : "");
+}
+function updatePagination() {
+  const list = project?.assets || [];
+  const at = list.findIndex((a) => a.id === asset?.id);
+  $("pagination").hidden = at < 0;
+  $("imageIndex").textContent = (at + 1) + " / " + list.length;
+  $("previousImage").disabled = busy || at < 1;
+  $("nextImage").disabled = busy || at < 0 || at >= list.length - 1;
+}
+function refreshControls() {
+  const hasImage = !!photo, hasLabels = !!project?.labels.length;
+  const canDraw = hasImage && hasLabels;
+  $("stageActions").hidden = !hasImage;
+  $("toolRail").hidden = !hasImage;
+  $("zoomBar").hidden = !hasImage;
+  $("projects").disabled = busy || !$("projects").options.length || !$("projects").options[0].value;
+  $("preferences").disabled = busy || !project;
+  $("addLabel").disabled = busy || !project;
+  $("labels").disabled = busy || !hasLabels;
+  $("editLabel").disabled = busy || !hasLabels;
+  $("auto").disabled = busy || !canDraw || shapes.length > 0;
+  $("draft").disabled = busy || !hasImage;
+  $("finish").disabled = busy || !hasImage;
+  $("batch").disabled = busy || !hasLabels || !project.assets.some((a) => a.state === "pending");
+  $("frame").disabled = busy || $("video").readyState < 2;
+  $("undo").disabled = busy || !undo.length;
+  $("draw").disabled = busy || !canDraw;
+  $("point").disabled = busy || !canDraw;
+  $("selectionTools").hidden = !hasImage || selected < 0 || selected >= shapes.length;
+  $("objectsEmpty").hidden = shapes.length > 0;
+  $("objectsEmpty").textContent = !hasImage
+    ? "Open an image to see its objects."
+    : !hasLabels
+      ? "Add a label to start annotating."
+      : "Draw a box or suggest labels to add an object.";
+  updatePagination();
 }
 function schema() {
   if (!project) throw Error("Create a project first.");
@@ -96,37 +207,36 @@ async function save(state = "draft") {
   asset.state = state;
   dirty = false;
   await loadProject(project.id);
-  $("assetState").textContent = state;
+  showImageState(state);
   status("Saved · " + state);
 }
 async function leave() {
   if (dirty) await save("draft");
 }
 async function allProjects(pid) {
-  let p = await api("/api/projects");
-  $("projects").replaceChildren(...p.map((i) => new Option(i.name, i.id)));
-  if (p.length) await switchProject(pid || p[0].id);
+  const list = await api("/api/projects");
+  $("projects").replaceChildren(
+    ...(list.length ? list.map((i) => new Option(i.name, i.id)) : [new Option("No project", "")]),
+  );
+  if (list.length) await switchProject(pid || list[0].id);
+  else render();
 }
 async function loadProject(id) {
-  const old = activeLabel();
+  const active = activeLabel();
   project = await api("/api/projects/" + id);
   $("projects").value = id;
   $("ownThreshold").value = project.thresholds.own_threshold;
   $("textThreshold").value = project.thresholds.text_threshold;
   $("labels").replaceChildren(
-    ...project.labels.map((l) => new Option(l.name, l.id)),
+    ...(project.labels.length ? project.labels.map((l) => new Option(l.name, l.id)) : [new Option("Add your first label", "")]),
   );
-  if (project.labels.some((l) => l.id === old)) $("labels").value = old;
-  $("assets").replaceChildren();
-  for (const a of project.assets)
-    itemButton(
-      $("assets"),
-      a.name + " · " + a.state,
-      a.id === asset?.id,
-      () => openAsset(a.id),
-      "asset",
-    );
-  $("export").href = "/api/projects/" + id + "/export";
+  if (project.labels.some((l) => l.id === active)) $("labels").value = active;
+  drawLabels();
+  drawFiles();
+}
+function showImageState(state) {
+  $("assetState").dataset.state = state;
+  $("assetState").textContent = stateNames[state] || "Workspace";
 }
 async function switchProject(id) {
   await leave();
@@ -139,7 +249,8 @@ async function switchProject(id) {
   maskCache.clear();
   await loadProject(id);
   $("title").textContent = project.name;
-  $("assetState").textContent = "Workspace";
+  $("imageSize").textContent = "";
+  showImageState("");
   render();
   if (project.assets.length) await openAsset(project.assets[0].id);
 }
@@ -162,12 +273,14 @@ async function openAsset(id) {
   usedAI = false;
   modelWait = 0;
   $("title").textContent = asset.name;
-  $("assetState").textContent = asset.state;
+  $("imageSize").textContent = asset.width + " × " + asset.height;
+  showImageState(asset.state);
   canvas.width = asset.width;
   canvas.height = asset.height;
+  resetViewport();
   await loadProject(project.id);
   render();
-  status("Ready");
+  status(project.labels.length ? "Ready" : "Add a label in the inspector to start annotating.");
 }
 function remember() {
   undo.push(structuredClone(shapes));
@@ -177,20 +290,23 @@ function remember() {
 }
 function updateObjects() {
   $("objects").replaceChildren();
-  shapes.forEach((s, i) =>
-    itemButton(
-      $("objects"),
-      labelName(s.label) +
-        " · " +
-        (s.mask ? "mask" : s.source || s.proposal?.source || "box"),
-      i === selected,
-      () => {
-        selected = i;
-        render();
-      },
-      "obj",
-    ),
-  );
+  shapes.forEach((shape, index) => {
+    const row = button(index === selected ? "obj active" : "obj", () => {
+      selected = index;
+      setTool("edit", false);
+      render();
+    });
+    row.setAttribute("aria-pressed", index === selected);
+    const source = shape.source || shape.proposal?.source;
+    const confidence = Number.isFinite(shape.score) ? Math.round(shape.score * 100) + "%" : "AI";
+    row.append(
+      swatch(shape.label),
+      span("obj-name", labelName(shape.label)),
+      span("obj-type", shape.mask ? "Mask" : source ? confidence : "Box"),
+    );
+    if (source) row.title = "Suggested by " + source;
+    $("objects").append(row);
+  });
   $("count").textContent = shapes.length;
 }
 function getMask(shape) {
@@ -237,16 +353,18 @@ function getMask(shape) {
 function paint() {
   if (!photo) return;
   ctx.drawImage(photo, 0, 0);
-  const unit = canvas.width / (canvas.clientWidth || canvas.width);
+  const unit = canvas.width / (canvas.getBoundingClientRect().width || canvas.width);
   for (const [i, s] of shapes.entries()) {
     const [x, y, w, h] = s.bbox;
-    ctx.strokeStyle = palette[s.label % palette.length];
+    ctx.strokeStyle = color(s.label);
     ctx.lineWidth = (i === selected ? 3 : 2) * unit;
     if (s.segmentation) ctx.drawImage(getMask(s), 0, 0);
     ctx.strokeRect(x, y, w, h);
     if (i === selected) {
       ctx.fillStyle = ctx.strokeStyle;
-      ctx.fillRect(x + w - 5 * unit, y + h - 5 * unit, 10 * unit, 10 * unit);
+      for (const [cx, cy] of corners(s.bbox)) {
+        ctx.fillRect(cx - 4 * unit, cy - 4 * unit, 8 * unit, 8 * unit);
+      }
     }
     ctx.font = "bold " + Math.round(12 * unit) + "px sans-serif";
     const name = labelName(s.label),
@@ -265,8 +383,56 @@ function paint() {
 function render() {
   canvas.hidden = !photo;
   $("empty").hidden = !!photo;
+  if (!photo) {
+    $("emptyTitle").textContent = project ? "Add your first image" : "Create a project to start";
+    $("emptyHint").textContent = project
+      ? "Drop images here, or choose files to annotate."
+      : "Projects keep your images, labels, and annotations together.";
+    $("emptyAction").textContent = project ? "Upload images" : "New project";
+    if (!project) drawFiles();
+  }
+  refreshControls();
   updateObjects();
   paint();
+}
+function applyViewport() {
+  if (!photo) return;
+  const width = surface.clientWidth, height = surface.clientHeight;
+  if (!width || !height) return;
+  const marginX = width > 440 ? 118 : 70;
+  const fitScale = Math.min(
+    Math.max(1, width - marginX) / canvas.width,
+    Math.max(1, height - 105) / canvas.height,
+  );
+  const fitWidth = canvas.width * fitScale;
+  const fitHeight = canvas.height * fitScale;
+  const limitX = Math.max(0, (fitWidth * view.scale + width) / 2 - 56);
+  const limitY = Math.max(0, (fitHeight * view.scale + height) / 2 - 56);
+  view.x = Math.max(-limitX, Math.min(limitX, view.x));
+  view.y = Math.max(-limitY, Math.min(limitY, view.y));
+  canvas.style.width = fitWidth + "px";
+  canvas.style.setProperty("--pan-x", view.x + "px");
+  canvas.style.setProperty("--pan-y", view.y + "px");
+  canvas.style.setProperty("--scale", view.scale);
+  $("zoomValue").textContent = Math.round(view.scale * 100) + "%";
+  paint();
+}
+function resetViewport() {
+  Object.assign(view, { scale: 1, x: 0, y: 0 });
+  applyViewport();
+}
+function zoom(factor, anchor) {
+  if (!photo) return;
+  const before = view.scale;
+  view.scale = Math.min(8, Math.max(.25, before * factor));
+  if (anchor) {
+    const rect = surface.getBoundingClientRect();
+    const dx = anchor.clientX - rect.left - rect.width / 2;
+    const dy = anchor.clientY - rect.top - rect.height / 2 + 8;
+    view.x = dx - (dx - view.x) * view.scale / before;
+    view.y = dy - (dy - view.y) * view.scale / before;
+  }
+  applyViewport();
 }
 function coords(e) {
   const r = canvas.getBoundingClientRect();
@@ -281,23 +447,25 @@ function coords(e) {
     ),
   ];
 }
-for (const id of ["draw", "edit", "point"])
-  bind(id, () => {
-    tool = id;
-    for (const k of ["draw", "edit", "point"])
-      $(k).setAttribute("aria-pressed", k === id);
-    status(
-      id === "edit"
-        ? "Drag a box to move it, or its lower-right handle to resize."
-        : id === "point"
-          ? "Click inside an object for the active label."
-          : "Drag to draw a box.",
-    );
-  });
+const tools = ["draw", "edit", "point", "pan"];
+function setTool(id, announce = true) {
+  tool = id;
+  surface.dataset.tool = id;
+  for (const name of tools) $(name).setAttribute("aria-pressed", name === id);
+  const hints = {
+    edit: "Drag a box to move it. Drag any corner to resize.",
+    point: "Click inside an object to create its mask.",
+    draw: "Drag to draw a box with the active label.",
+    pan: "Drag the canvas to pan. Scroll to zoom.",
+  };
+  if (announce) status(hints[id]);
+}
+for (const id of tools) bind(id, () => setTool(id));
+setTool(tool, false);
 async function segment(prompt, index) {
   requireImage();
   schema();
-  status("Computing mask locally…");
+  status("Finding the object boundary…", "progress");
   const start = performance.now(),
     generation = imageGeneration;
   const r = await api("/api/assets/" + asset.id + "/segment", "POST", prompt);
@@ -315,8 +483,25 @@ async function segment(prompt, index) {
   render();
   status("Mask ready · undo to restore");
 }
+function corners([x, y, w, h]) {
+  return [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
+}
+function getCorner(box, x, y) {
+  const tolerance = (10 * canvas.width) / canvas.getBoundingClientRect().width;
+  return corners(box).findIndex(([px, py]) =>
+    Math.abs(x - px) <= tolerance && Math.abs(y - py) <= tolerance,
+  );
+}
+function resizeBox([left, top, width, height], corner, dx, dy) {
+  const right = left + width, bottom = top + height;
+  const x1 = corner % 2 === 0 ? Math.max(0, Math.min(right - 1, left + dx)) : left;
+  const y1 = corner < 2 ? Math.max(0, Math.min(bottom - 1, top + dy)) : top;
+  const x2 = corner % 2 === 1 ? Math.max(left + 1, Math.min(canvas.width, right + dx)) : right;
+  const y2 = corner >= 2 ? Math.max(top + 1, Math.min(canvas.height, bottom + dy)) : bottom;
+  return [x1, y1, x2 - x1, y2 - y1];
+}
 canvas.onpointerdown = (e) => {
-  if (busy || !photo) return;
+  if (busy || !photo || spacePan || tool === "pan" || e.button !== 0) return;
   try {
     schema();
   } catch (err) {
@@ -341,7 +526,8 @@ canvas.onpointerdown = (e) => {
   canvas.setPointerCapture(e.pointerId);
   drag = { x, y };
   if (tool === "edit") {
-    const hit = shapes.findLastIndex((s) => {
+    const onSelectedCorner = shapes[selected] && getCorner(shapes[selected].bbox, x, y) !== -1;
+    const hit = onSelectedCorner ? selected : shapes.findLastIndex((s) => {
       const [a, b, w, h] = s.bbox;
       return x >= a && y >= b && x <= a + w && y <= b + h;
     });
@@ -351,10 +537,8 @@ canvas.onpointerdown = (e) => {
     }
     selected = hit;
     const b = shapes[hit].bbox;
-    const tol = (12 * canvas.width) / canvas.clientWidth;
     drag.base = [...b];
-    drag.resize =
-      Math.abs(x - b[0] - b[2]) <= tol && Math.abs(y - b[1] - b[3]) <= tol;
+    drag.corner = getCorner(b, x, y);
     render();
   }
 };
@@ -370,13 +554,8 @@ canvas.onpointermove = (e) => {
     }
     const [a, b, w, h] = drag.base;
     const s = shapes[selected];
-    s.bbox = drag.resize
-      ? [
-          a,
-          b,
-          Math.max(1, Math.min(canvas.width - a, w + drag.dx)),
-          Math.max(1, Math.min(canvas.height - b, h + drag.dy)),
-        ]
+    s.bbox = drag.corner !== -1
+      ? resizeBox(drag.base, drag.corner, drag.dx, drag.dy)
       : [
           Math.max(0, Math.min(canvas.width - w, a + drag.dx)),
           Math.max(0, Math.min(canvas.height - h, b + drag.dy)),
@@ -424,7 +603,7 @@ bind("auto", async () => {
     );
     return;
   }
-  status("Finding objects locally…");
+  status("Finding objects locally…", "progress");
   const start = performance.now();
   const r = await api("/api/assets/" + asset.id + "/assist", "POST", {
     own_threshold: Number($("ownThreshold").value),
@@ -435,8 +614,11 @@ bind("auto", async () => {
   remember();
   shapes = r.proposals;
   selected = shapes.length ? 0 : -1;
+  if (shapes.length) setTool("edit", false);
   render();
-  status(shapes.length + " suggestions · " + r.seconds.toFixed(1) + " s");
+  status(shapes.length
+    ? shapes.length + " suggestions · " + r.seconds.toFixed(1) + " s · review before exporting"
+    : "No suggestions. Try a more descriptive label or draw a box.");
 });
 bind("refine", () => {
   requireSelection();
@@ -475,7 +657,8 @@ bind("finish", () => {
   return save(shapes.length ? "done" : "empty");
 });
 async function exportZip(withDrafts) {
-  if (!project) return;
+  if (!project) throw Error("Create a project and review images before exporting.");
+  $("exportMenu").open = false;
   await leave();
   const r = await fetch(
     "/api/projects/" +
@@ -515,6 +698,8 @@ function form(mode) {
   $("description").value = l.description || "";
   $("aliases").value = (l.coco || []).join(", ");
   $("labelFields").hidden = mode === "project";
+  $("formError").hidden = true;
+  $("labelFields").querySelector("details").open = !!l.coco?.length;
   $("settings").showModal();
   $("fieldName").focus();
 }
@@ -549,10 +734,11 @@ $("config").onsubmit = (e) => {
       );
       await loadProject(project.id);
       $("labels").value = l.id;
+      drawLabels();
       render();
     }
     $("settings").close();
-    status("Saved");
+    status(formAction === "project" ? "Project created · import images to start" : "Label saved");
   });
 };
 $("projects").onchange = (e) =>
@@ -565,42 +751,82 @@ async function upload(file, video = "", time = 0) {
   form.append("time_s", String(time));
   return api("/api/projects/" + project.id + "/assets", "POST", form);
 }
-$("upload").onchange = (e) =>
-  run(async () => {
-    const files = [...e.target.files];
-    let first;
-    for (const f of files) {
-      const r = await upload(f);
-      first ??= r.id;
+async function importFiles(files) {
+  if (!project) throw Error("Create a project before uploading images.");
+  if (!files.length) return;
+  await leave();
+  let first;
+  try {
+    for (const [i, file] of files.entries()) {
+      status("Importing " + (i + 1) + " of " + files.length, "progress");
+      const added = await upload(file);
+      first ??= added.id;
     }
-    e.target.value = "";
-    if (first) await openAsset(first);
-  });
-$("videoFile").onchange = (e) => {
-  const f = e.target.files[0];
-  if (!f) return;
-  if ($("video").src) URL.revokeObjectURL($("video").src);
-  videoName = f.name;
-  $("video").src = URL.createObjectURL(f);
-  $("video").hidden = false;
-  $("frame").hidden = false;
+  } finally {
+    if (first) {
+      $("assetFilter").value = "all";
+      await openAsset(first);
+    }
+  }
+}
+$("upload").onchange = (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  run(() => importFiles(files));
 };
+function chooseFile(id) {
+  $("importMenu").open = false;
+  if (!project) throw Error("Create a project before importing files.");
+  $(id).click();
+}
+bind("importImages", () => chooseFile("upload"));
+bind("importVideo", () => chooseFile("videoFile"));
+bind("chooseVideo", () => chooseFile("videoFile"));
+bind("emptyAction", () => project ? chooseFile("upload") : form("project"));
+$("assetFilter").onchange = drawFiles;
+$("labels").onchange = drawLabels;
+
+async function exampleProject() {
+  $("importMenu").open = false;
+  await leave();
+  status("Loading the inspection example…", "progress");
+  const sample = await api("/api/examples/inspection", "POST");
+  await allProjects(sample.id);
+  status("Example ready · suggest labels to find the QR code.");
+}
+bind("emptyExample", exampleProject);
+bind("importExamples", exampleProject);
+
+$("videoFile").onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = "";
+  const video = $("video");
+  if (video.src) URL.revokeObjectURL(video.src);
+  videoName = file.name;
+  video.src = URL.createObjectURL(file);
+  if (!$("videoDialog").open) $("videoDialog").showModal();
+  refreshControls();
+};
+for (const event of ["loadeddata", "emptied", "error"]) {
+  $("video").addEventListener(event, refreshControls);
+}
+$("videoDialog").addEventListener("close", () => $("video").pause());
 bind("frame", async () => {
-  const v = $("video");
-  if (v.readyState < 2) throw Error("Wait until the frame is visible.");
-  v.pause();
-  const t = v.currentTime,
-    c = document.createElement("canvas");
-  c.width = v.videoWidth;
-  c.height = v.videoHeight;
-  c.getContext("2d").drawImage(v, 0, 0);
-  const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
-  const r = await upload(
-    new File([blob], videoName + "-" + t.toFixed(3) + ".png"),
-    videoName,
-    t,
-  );
-  await openAsset(r.id);
+  const video = $("video");
+  if (video.readyState < 2) throw Error("Wait until the frame is visible.");
+  await leave();
+  video.pause();
+  const time = video.currentTime, frame = document.createElement("canvas");
+  frame.width = video.videoWidth;
+  frame.height = video.videoHeight;
+  frame.getContext("2d").drawImage(video, 0, 0);
+  const blob = await new Promise((done) => frame.toBlob(done, "image/png"));
+  if (!blob) throw Error("This frame could not be captured.");
+  const added = await upload(new File([blob], videoName + "-" + time.toFixed(3) + ".png"), videoName, time);
+  $("videoDialog").close();
+  $("assetFilter").value = "all";
+  await openAsset(added.id);
 });
 window.addEventListener("beforeunload", (e) => {
   if (dirty) {
@@ -608,8 +834,7 @@ window.addEventListener("beforeunload", (e) => {
     e.returnValue = "";
   }
 });
-window.addEventListener("resize", paint);
-run(() => allProjects());
+
 
 bind("batch", async () => {
   schema();
@@ -630,6 +855,7 @@ bind("batch", async () => {
           pending.length +
           " · " +
           a.name,
+        "progress",
       );
       await api("/api/assets/" + a.id + "/batch-assist", "POST", {
         own_threshold: Number($("ownThreshold").value),
@@ -646,13 +872,122 @@ bind("batch", async () => {
   );
 });
 
-for (const id of ["ownThreshold", "textThreshold"])
-  $(id).onchange = () =>
-    run(async () => {
-      if (!project) return;
-      await api("/api/projects/" + project.id + "/thresholds", "PUT", {
-        own_threshold: Number($("ownThreshold").value),
-        text_threshold: Number($("textThreshold").value),
-      });
-      status("Project thresholds saved.");
-    });
+bind("preferences", () => {
+  $("thresholdError").hidden = true;
+  $("ownThreshold").value = project.thresholds.own_threshold;
+  $("textThreshold").value = project.thresholds.text_threshold;
+  $("modelSettings").showModal();
+});
+bind("saveThresholds", async () => {
+  const own = $("ownThreshold"), text = $("textThreshold");
+  if (!own.reportValidity() || !text.reportValidity()) return;
+  project.thresholds = await api("/api/projects/" + project.id + "/thresholds", "PUT", {
+    own_threshold: Number(own.value),
+    text_threshold: Number(text.value),
+  });
+  $("modelSettings").close();
+  status("Project thresholds saved.");
+});
+bind("shortcuts", () => $("shortcutDialog").showModal());
+for (const close of document.querySelectorAll("[data-close]")) {
+  close.addEventListener("click", () => $(close.dataset.close).close());
+}
+for (const menu of document.querySelectorAll(".popup")) {
+  menu.addEventListener("toggle", () => {
+    if (menu.open) {
+      for (const other of document.querySelectorAll(".popup[open]")) {
+        if (other !== menu) other.open = false;
+      }
+    }
+  });
+}
+document.addEventListener("pointerdown", (event) => {
+  for (const menu of document.querySelectorAll(".popup[open]")) {
+    if (!menu.contains(event.target)) menu.open = false;
+  }
+});
+bind("zoomIn", () => zoom(1.25));
+bind("zoomOut", () => zoom(.8));
+bind("fit", resetViewport);
+new ResizeObserver(applyViewport).observe(surface);
+surface.addEventListener("wheel", (event) => {
+  if (!photo) return;
+  event.preventDefault();
+  zoom(Math.exp(-Math.sign(event.deltaY) * .14), event);
+}, { passive: false });
+surface.addEventListener("pointerdown", (event) => {
+  if (!photo || event.target.closest("button") ||
+      !(tool === "pan" || spacePan || event.button === 1)) return;
+  event.preventDefault();
+  surface.setPointerCapture(event.pointerId);
+  panDrag = { id: event.pointerId, x: event.clientX - view.x, y: event.clientY - view.y };
+  surface.classList.add("is-panning");
+});
+surface.addEventListener("pointermove", (event) => {
+  if (panDrag?.id !== event.pointerId) return;
+  view.x = event.clientX - panDrag.x;
+  view.y = event.clientY - panDrag.y;
+  applyViewport();
+});
+for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  surface.addEventListener(name, (event) => {
+    if (panDrag?.id === event.pointerId) {
+      panDrag = null;
+      surface.classList.remove("is-panning");
+    }
+  });
+}
+function adjacent(direction) {
+  const at = project.assets.findIndex((a) => a.id === asset?.id);
+  const next = project.assets[at + direction];
+  if (at >= 0 && next) return openAsset(next.id);
+}
+bind("previousImage", () => adjacent(-1));
+bind("nextImage", () => adjacent(1));
+
+function releaseSpace() {
+  spacePan = false;
+  surface.classList.remove("space-pan");
+}
+window.addEventListener("blur", releaseSpace);
+document.addEventListener("keyup", (event) => {
+  if (event.code === "Space") releaseSpace();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    for (const menu of document.querySelectorAll(".popup[open]")) menu.open = false;
+    return;
+  }
+  if (event.defaultPrevented || event.target.closest("input, select, textarea, [contenteditable]") ||
+      document.querySelector("dialog[open]")) return;
+  const target = event.key.toLowerCase(), mod = event.ctrlKey || event.metaKey;
+  const keys = { v: "edit", b: "draw", m: "point", h: "pan", "+": "zoomIn",
+    "=": "zoomIn", "-": "zoomOut", "0": "fit", arrowleft: "previousImage",
+    arrowright: "nextImage", delete: "remove", "?": "shortcuts" };
+  const id = mod ? { z: "undo", s: "draft" }[target] : keys[target];
+  if (event.code === "Space" && photo && !mod && !event.target.closest("button, summary, a")) {
+    event.preventDefault();
+    spacePan = true;
+    surface.classList.add("space-pan");
+  } else if (id && (photo || id === "shortcuts")) {
+    event.preventDefault();
+    if (id !== "remove" || selected >= 0) $(id).click();
+  }
+});
+for (const name of ["dragenter", "dragover"]) {
+  surface.addEventListener(name, (event) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    surface.classList.add("drop-target");
+  });
+}
+surface.addEventListener("dragleave", (event) => {
+  if (!surface.contains(event.relatedTarget)) surface.classList.remove("drop-target");
+});
+surface.addEventListener("drop", (event) => {
+  event.preventDefault();
+  surface.classList.remove("drop-target");
+  const files = [...event.dataTransfer.files];
+  run(() => importFiles(files));
+});
+run(() => allProjects());

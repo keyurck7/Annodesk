@@ -183,6 +183,35 @@ def project(p: Project):
         }
 
 
+@app.post("/api/examples/inspection", status_code=201)
+def inspection_example():
+    fixtures = Path(__file__).resolve().parent.parent / "demo" / "images"
+    assets = []
+    for name, fixture in (
+        ("Inspection sheet with QR code.png", "inspection-0.png"),
+        ("Blank inspection sheet.png", "inspection-1.png"),
+    ):
+        try:
+            pixels = (fixtures / fixture).read_bytes()
+            with Image.open(io.BytesIO(pixels)) as photo:
+                assets.append((name, pixels, *photo.size))
+        except OSError as error:
+            raise HTTPException(503, "The example images are missing.") from error
+    with db() as c:
+        pid = c.execute(
+            "INSERT INTO project(name) VALUES(?)", ("Inspection example",)
+        ).lastrowid
+        c.execute(
+            "INSERT INTO label(project,name,description,coco) VALUES(?,?,?,?)",
+            (pid, "QR code", "", "[]"),
+        )
+        c.executemany(
+            "INSERT INTO asset(project,name,pixels,width,height,media) VALUES(?,?,?,?,?,?)",
+            [(pid, *asset, '{"fixture":"inspection"}') for asset in assets],
+        )
+    return {"id": pid}
+
+
 @app.get("/api/projects/{pid}")
 def overview(pid: int):
     with db() as c:
@@ -296,6 +325,20 @@ def pixels(aid: int):
             one(c, "SELECT pixels FROM asset WHERE id=?", (aid,))["pixels"],
             media_type="image/png",
         )
+
+
+@app.get("/api/assets/{aid}/thumbnail")
+def thumbnail(aid: int):
+    with db() as c:
+        photo = image(c, aid)
+    photo.thumbnail((144, 108))
+    buffer = io.BytesIO()
+    photo.save(buffer, format="JPEG", quality=80)
+    return Response(
+        buffer.getvalue(),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @app.post("/api/assets/{aid}/assist")

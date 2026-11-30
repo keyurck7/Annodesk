@@ -15,3 +15,5 @@ studio-benchmark.json
 !models/
 /models/*
 !/models/README.md
+
+frontend/node_modules/

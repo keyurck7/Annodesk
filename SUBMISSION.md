@@ -36,6 +36,8 @@ The last completed validation, at epoch 132, recorded 29.08 AP. The university G
 
 ## Reproducing the submission
 
+The studio groups import and thumbnails on the left, editing tools on the canvas, and contextual object controls on the right. The synthetic inspection example exercises a project-defined label without requiring the reviewer to find images. Zoom, pan, shortcuts and review filters support manual correction. Lucide and Floating UI are bundled locally, and the original canvas continues to store annotations in source-image coordinates.
+
 The Docker submission archive includes the source and the SHA-256-verified epoch-56 checkpoint. Open a terminal in the extracted project, run `docker compose up`, then open `http://127.0.0.1:8000`. Inference runs inside one CPU container. First startup downloads and verifies the two pinned assistant checkpoints before reporting readiness. The project database and model cache persist in separate Docker volumes. See the [README](README.md) for benchmark commands and the Git checkout path.
 
 ## Evaluation and demonstration
