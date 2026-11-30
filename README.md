@@ -4,13 +4,17 @@ A local annotation workbench for teams building their own image datasets. Create
 
 ## Start
 
-Use Python 3.11 or 3.12. Check out the branch `submission/local-workbench`. Unzip the separately supplied `Annodesk_Epoch56.zip` into the repository root so it contains `models/annodesk/best.pt`. The release checkpoint SHA-256 is `c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32`.
+Install Docker Desktop or Docker Engine with the Compose v2 plugin. Extract `Annodesk_Docker_Submission.zip`. From the extracted `Annodesk` folder, run:
 
 ```sh
-python start_studio.py
+docker compose up
 ```
 
-Open http://127.0.0.1:8000. First launch creates a virtual environment, installs dependencies and downloads the pinned OWLv2 and SAM 2.1 snapshots. Allow time and disk for PyTorch and the model files. A subsequent launch uses the installed files. Inference runs on the same machine as the service. CPU works, CUDA is selected when available. Start one service process. Projects persist in `studio-data/studio.db`. Set `ANNODESK_DATA` and `ANNODESK_MODELS` to use other directories. For an existing PyTorch environment, install `studio/requirements.txt`, provision the weights once with `python -m studio.fetch_weights models`, then start `python -m uvicorn studio.app:app --host 127.0.0.1`. The standalone launcher verifies the release checkpoint. The direct command also supports other compatible Annodesk checkpoints.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) when the terminal says all three local models are ready. On the first start, Docker builds the CPU image and downloads about 776 MB of pinned OWLv2 and SAM 2.1 weights from Hugging Face. Allow several minutes, 6 GB of free disk space and 6 GB of RAM available to Docker. Subsequent starts reuse cached weights and saved projects. Image inference runs locally. One service listens on the host's loopback address. Set `ANNODESK_PORT` in a local `.env` to choose a different host port.
+
+The archive includes the original Annodesk weights at `models/annodesk/best.pt`. For a Git checkout, use the `submission/local-workbench` branch and extract the supplied `Annodesk_Epoch56.zip` into its root before the first build. If the image was built before the checkpoint was added, run `docker compose up --build`. The release checkpoint SHA-256 is `c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32`. Compose uses separate named volumes for projects and model weights. `docker compose down` preserves both volumes. Use `docker compose logs annodesk` for startup diagnostics.
+
+To run the same server directly on a host with Python 3.11 or 3.12, place the same checkpoint in `models/annodesk/best.pt` and run `python start_studio.py`. The standalone launcher installs dependencies in a virtual environment and selects CUDA when the installed PyTorch build supports it. For an existing environment, install `studio/requirements.txt`, run `python -m studio.fetch_weights models`, then use `python -m uvicorn studio.app:app --host 127.0.0.1`. The direct Uvicorn path also supports other compatible Annodesk checkpoints. Set `ANNODESK_DATA` and `ANNODESK_MODELS` to override the standalone data and model directories.
 
 ## First project
 
@@ -21,6 +25,19 @@ Open http://127.0.0.1:8000. First launch creates a virtual environment, installs
 5. **Finish image** saves all visible annotations together. An empty canvas prompts for a confirmed negative. **Export reviewed** includes finished images and confirmed negatives. **Export with AI drafts** also includes unreviewed batch proposals. The provenance file records their states. Pending images and unresolved zero-prediction images are excluded from both datasets and listed in the audit. Save drafts to revisit work. Edits from a stale tab receive a conflict response.
 
 ## Evaluation
+
+With the Compose service running, reproduce the included cross-domain development benchmark:
+
+```sh
+docker compose exec -T annodesk python -m scripts.studio_benchmark --manifest demo/manifest.json --output /tmp/studio-benchmark.json
+docker compose cp annodesk:/tmp/studio-benchmark.json ./studio-benchmark.json
+```
+
+This command runs a separate inference process. Allow extra memory or stop the web service and run the benchmark with `docker compose run --rm annodesk python -m scripts.studio_benchmark --manifest demo/manifest.json --output /dev/stdout`.
+
+To verify the running Docker service with the supplied demo image, run `docker compose exec -T annodesk python -m scripts.studio_smoke`. This creates a separate smoke project and checks both box models, mask refinement, batch retries, revision conflicts and COCO export.
+
+To verify the running Docker service with the supplied demo image, run `docker compose exec -T annodesk python -m scripts.studio_smoke`. This creates a separate smoke project and checks both box models, mask refinement, batch retries, revision conflicts and COCO export.
 
 From the environment containing the studio dependencies, set `ANNODESK_MODELS` to the model directory when using a custom location.
 
@@ -37,6 +54,7 @@ For full COCO metrics, use the detector's `evaluate` command with the indexed va
 
 | Path | Responsibility |
 |---|---|
+| `compose.yaml`, `Dockerfile` | CPU deployment, ready check and persistent projects |
 | `annodesk_detector/` | Original detector, data pipeline, decoding, COCO evaluation and training |
 | `studio/models.py` | Checkpoint load, label routing, local box and mask inference |
 | `studio/app.py` | Project schema, media and revisions, validated edits, COCO ZIP and provenance |

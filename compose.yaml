@@ -1,0 +1,19 @@
+services:
+  annodesk:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:${ANNODESK_PORT:-8000}:8000"
+    volumes:
+      - projects:/var/lib/annodesk
+      - weights:/opt/annodesk/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json; from urllib.request import urlopen; assert json.load(urlopen('http://127.0.0.1:8000/healthz', timeout=3))['models_loaded']"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10m
+      retries: 6
+
+volumes:
+  projects:
+  weights:

@@ -1,0 +1,29 @@
+{
+  "dataset": "COCO val2017",
+  "validation_images": 5000,
+  "metric_scale": "0 to 1",
+  "planned_epochs": 144,
+  "completed_epochs": 132,
+  "best": {
+    "epoch": 56,
+    "AP": 0.322158,
+    "AP50": 0.481208,
+    "AP75": 0.343033,
+    "AP_small": 0.170195,
+    "AP_medium": 0.34645,
+    "AP_large": 0.425083,
+    "AR100": 0.521995
+  },
+  "latest": {
+    "epoch": 132,
+    "AP": 0.290802,
+    "AP50": 0.436167,
+    "AP75": 0.306632,
+    "AP_small": 0.137667,
+    "AP_medium": 0.29914,
+    "AP_large": 0.414088,
+    "AR100": 0.476469
+  },
+  "scheduled_corruption_evaluation": "incomplete",
+  "release_checkpoint_sha256": "c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32"
+}

@@ -1,6 +1,6 @@
 """Single-user local annotation workspace and COCO export."""
 
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 import io
 import json
 import math
@@ -17,10 +17,24 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
+from .models import LocalModels
+
 ROOT = Path(os.environ.get("ANNODESK_DATA", "studio-data"))
 ROOT.mkdir(parents=True, exist_ok=True)
 STATIC = Path(__file__).parent / "static"
-app = FastAPI(title="Annodesk")
+models = LocalModels(os.environ.get("ANNODESK_MODELS", "models"))
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if os.getenv("ANNODESK_PRELOAD_MODELS") == "1":
+        print(f"Loading Annodesk, OWLv2 and SAM 2.1 on {models.device}.", flush=True)
+        models.preload()
+        print("All three local models are ready.", flush=True)
+    yield
+
+
+app = FastAPI(title="Annodesk", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -142,6 +156,13 @@ def annotation_record(c, aid, kind, key):
 @app.get("/")
 def home():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/healthz", include_in_schema=False)
+def health():
+    with db() as c:
+        c.execute("SELECT 1 FROM project LIMIT 1").fetchone()
+    return {"status": "ready", "models_loaded": models.loaded, "device": str(models.device)}
 
 
 @app.get("/api/projects")
@@ -275,11 +296,6 @@ def pixels(aid: int):
             one(c, "SELECT pixels FROM asset WHERE id=?", (aid,))["pixels"],
             media_type="image/png",
         )
-
-
-from .models import LocalModels
-
-models = LocalModels(os.environ.get("ANNODESK_MODELS", "models"))
 
 
 @app.post("/api/assets/{aid}/assist")

@@ -10,3 +10,8 @@ models/
 studio-data/
 .annodesk-env/
 studio-benchmark.json
+
+# Keep the model directory in source checkouts. Weights are distributed separately.
+!models/
+/models/*
+!/models/README.md

@@ -26,13 +26,17 @@ Detector boxes and mask boundaries answer different questions. The AP50/AP gap c
 
 ## Training evidence
 
-COCO 2017, 118,287 training images and 5,000 validation images. Annodesk initialized its detector randomly. Each validation uses 768-pixel input. Through the saved epoch 130, the strongest evaluated epoch is 56. Checkpoint fields, SHA-256 and validation history agree. AP is on a 0–100 scale here.
+COCO 2017, 118,287 training images and 5,000 validation images. Annodesk initialized its detector randomly. Each validation uses 768-pixel input. Through the saved epoch 132, the strongest evaluated epoch is 56. Checkpoint fields, SHA-256 and validation history agree. AP is on a 0–100 scale here.
 
 | AP | AP50 | AP75 | AP small | AP medium | AP large | AR100 |
 |---:|---:|---:|---:|---:|---:|---:|
 | 32.22 | 48.12 | 34.30 | 17.02 | 34.65 | 42.51 | 52.20 |
 
-The history's last validation at epoch 128 recorded 29.17 AP. The 144-epoch completion and automatic corruption evaluations remain unverified. Release testing reads a separate checksum-pinned copy of the best weights.
+The last completed validation, at epoch 132, recorded 29.08 AP. The university GPU session stopped during epoch 133. Epoch 144 and the scheduled corruption evaluations are incomplete. Release testing reads a separate checksum-pinned copy of the best weights.
+
+## Reproducing the submission
+
+The Docker submission archive includes the source and the SHA-256-verified epoch-56 checkpoint. Open a terminal in the extracted project, run `docker compose up`, then open `http://127.0.0.1:8000`. Inference runs inside one CPU container. First startup downloads and verifies the two pinned assistant checkpoints before reporting readiness. The project database and model cache persist in separate Docker volumes. See the [README](README.md) for benchmark commands and the Git checkout path.
 
 ## Evaluation and demonstration
 
@@ -53,3 +57,15 @@ The survey's Figures 1 and 4 informed proposal generation, QA and explicit compl
 Sixteen additional camera-trap images contained 12 reference objects and four verified negatives. Camera groups from the original development panel were excluded. We selected operating points 0.30 and 0.60 for Annodesk after inspecting the development panel and kept the OWLv2 threshold fixed at 0.25. At 0.30, this second panel yielded 6 true positives, 26 false positives and 6 misses. All four empty images were flagged. At 0.60 it yielded 5 true positives, 5 false positives and 7 misses, with no flagged empty images. The higher threshold removes 21 extra boxes at the cost of one correct detection. Use it as a candidate for camera-trap projects that prioritize fewer edits. Test generalization and calibration again on new cameras. For a fresh human timing test, lock the thresholds before starting and record them in the report.
 
 Reproduce with `python -m scripts.studio_operating_points Annodesk_Timing_Study.zip --models models --output operating-points.json`. The script matches each output to at most one same-class reference at IoU 0.50. These operating-point counts do not measure human effort or performance on COCO as a whole.
+
+### Annotation effort estimate
+
+At the same class and IoU 0.50 acceptance rule, drawing from an empty canvas requires 12 box draws for the 16-image panel. With AI drafts, one box per missed target must be drawn and each unmatched proposal must be removed if the reviewer keeps every matched proposal.
+
+| Workflow | Draw boxes | Remove boxes | Geometry actions |
+|---|---:|---:|---:|
+| Manual starting from empty | 12 | 0 | 12 |
+| Assisted at native threshold 0.30 | 6 | 26 | 32 |
+| Assisted at native threshold 0.60 | 7 | 5 | 12 |
+
+This deterministic estimate uses the recorded holdout counts. Relabeling or moving an existing box may combine a miss and a false positive into one correction. Reviewing matches, waiting for inference and correcting individual matched boxes can add effort. The panel shows a change in edit mix at 0.60, with no demonstrated action-count reduction under these rules. A human timing session is required for an elapsed-time claim.

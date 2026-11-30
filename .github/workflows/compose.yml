@@ -1,0 +1,34 @@
+name: Docker Compose build
+
+on:
+  push:
+    branches: [submission/local-workbench]
+  pull_request:
+    branches: [submission/local-workbench]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate configuration and build
+        run: |
+          docker compose config --quiet
+          docker compose build
+      - name: Check CPU imports as the service user
+        run: |
+          docker compose run --rm --no-deps --entrypoint python annodesk -c \
+            'import os, scipy, torch, torchvision; from studio.app import app; assert os.getuid() == 10001; assert torch.version.cuda is None; assert app.title == "Annodesk"'
+      - name: Check first-run guidance without the separately distributed checkpoint
+        run: |
+          if docker compose run --rm --no-deps annodesk > startup.log 2>&1; then
+            cat startup.log
+            exit 1
+          fi
+          cat startup.log
+          grep -F 'The Annodesk checkpoint is missing' startup.log

@@ -31,6 +31,15 @@ class LocalModels:
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.lock = Lock()
 
+    @property
+    def loaded(self) -> bool:
+        return all(name in vars(self) for name in ("detector", "owl", "sam"))
+
+    def preload(self) -> None:
+        with self.lock:
+            for name in ("detector", "owl", "sam"):
+                getattr(self, name)
+
     @cached_property
     def detector(self):
         path = self.root / "annodesk" / "best.pt"

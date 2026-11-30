@@ -1,0 +1,17 @@
+**
+!Dockerfile
+!requirements.txt
+!annodesk_detector/
+!annodesk_detector/**
+!studio/
+!studio/**
+!scripts/
+!scripts/**
+!demo/
+!demo/**
+**/__pycache__
+**/*.pyc
+!models/
+!models/README.md
+!models/annodesk/
+!models/annodesk/best.pt
