@@ -1,77 +1,96 @@
 # Annodesk
 
-A local annotation workbench for teams building their own image datasets. Create a project with its own labels, import images or play video with automatic object suggestions, edit boxes, optionally refine an object into a mask, and export images and COCO annotations together. The custom Annodesk model was trained from random weights. Two locally downloaded models provide text-conditioned boxes and promptable masks.
+**A local annotation studio for images and video.** Review AI-generated boxes, refine objects into masks, and export an annotated dataset as COCO. Annodesk runs on a laptop or workstation with Docker. The review package includes the original detector trained for this project.
 
-## Start
+## Start with Docker
 
-Install Docker Desktop or Docker Engine with the Compose v2 plugin. Extract `Annodesk_Docker_Submission.zip`. From the extracted `Annodesk` folder, run:
+1. Install and start [Docker Desktop](https://docs.docker.com/get-started/get-docker/), or use Docker Engine with Compose v2 on Linux.
+2. Extract **Annodesk_Docker_Submission.zip**. Open a terminal in the extracted **Annodesk** folder, where you can see `compose.yaml`.
+3. Run this one command:
+
+   ```sh
+   docker compose up
+   ```
+
+4. When the terminal prints **All three local models are ready**, open [http://127.0.0.1:8000](http://127.0.0.1:8000).
+
+The first start builds the CPU image and downloads about 776 MB of pinned OWLv2 and SAM 2.1 weights. Allow several minutes, at least 6 GB of free disk space, and about 6 GB of memory available to Docker. The package already contains the Annodesk checkpoint. A GPU is optional for the standalone Python launcher. Subsequent Docker starts reuse the model cache and saved projects. Inference and project storage stay on the host.
+
+| What you want to do | Command or action |
+| --- | --- |
+| Confirm the service is ready | `docker compose ps` or open [the health endpoint](http://127.0.0.1:8000/healthz) and check `models_loaded: true` |
+| Read startup or model download logs | `docker compose logs -f annodesk` |
+| Rebuild after a source or model change | `docker compose up --build` |
+| Stop the studio and retain projects and weights | `docker compose down` |
+| Use a different host port | Set `ANNODESK_PORT=8001` in a `.env` next to `compose.yaml` and open [http://127.0.0.1:8001](http://127.0.0.1:8001) |
+
+### Start from GitHub source
 
 ```sh
-docker compose up
+git clone --branch submission/local-workbench https://github.com/keyurck7/Annodesk.git
+cd Annodesk
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000) when the terminal says all three local models are ready. On the first start, Docker builds the CPU image and downloads about 776 MB of pinned OWLv2 and SAM 2.1 weights from Hugging Face. Allow several minutes, 6 GB of free disk space and 6 GB of RAM available to Docker. Subsequent starts reuse cached weights and saved projects. Image and video-frame inference run locally. One service listens on the host's loopback address. Set `ANNODESK_PORT` in a local `.env` to choose a different host port.
+Copy `models/annodesk/best.pt` from the review package into the cloned repository at the same path. The studio validates the file's SHA-256 before booting. Then run `docker compose up`. When replacing a previously built image, use `docker compose up --build`.
 
-The archive includes the original Annodesk weights at `models/annodesk/best.pt`. For a Git checkout, use the `submission/local-workbench` branch and extract the supplied `Annodesk_Epoch56.zip` into its root before the first build. If the image was built before the checkpoint was added, run `docker compose up --build`. The release checkpoint SHA-256 is `c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32`. Compose uses separate named volumes for projects and model weights. `docker compose down` preserves both volumes. Use `docker compose logs annodesk` for startup diagnostics.
+```text
+c81f7538a7e4e7e8578b108c6c0238d4eeec335ac26f38c386b1603d5aa98d32  models/annodesk/best.pt
+```
 
-To run the same server directly on a host with Python 3.11 or 3.12, place the same checkpoint in `models/annodesk/best.pt` and run `python start_studio.py`. The standalone launcher installs dependencies in a virtual environment and selects CUDA when the installed PyTorch build supports it. For an existing environment, install `studio/requirements.txt`, run `python -m studio.fetch_weights models`, then use `python -m uvicorn studio.app:app --host 127.0.0.1`. The direct Uvicorn path also supports other compatible Annodesk checkpoints. Set `ANNODESK_DATA` and `ANNODESK_MODELS` to override the standalone data and model directories.
+## Review the system
 
-## First project
+| Workflow | How to try it |
+| --- | --- |
+| **First image** | Select **Try an example** on the welcome screen. Click **Suggest labels** on the QR inspection sheet. Select the predicted object in the sidebar and use **Refine mask** to refine its outline. |
+| **Your own images** | Create a project, import images and add project labels. An exact native label such as `bus` uses Annodesk. Add a visual description for an open-vocabulary label, or explicitly map a broad label to known detector classes. Request suggestions for one image or use **Auto-label pending images** for a batch. |
+| **Video** | Choose **Open video** and press **Play**. The two clips in `submission-evidence/video-samples/` demonstrate common-object boxes and optional focus. Enter `QR code` on the inspection-sheet clip and apply it once. **Save AI drafts** retains recent detected samples. **Edit current frame** pauses playback and opens the exact frame for editing. |
+| **Dataset export** | Correct or remove proposals and select **Mark reviewed**. Use **Export** for reviewed images, or include AI drafts. The ZIP contains images, COCO annotations and provenance. The provenance records model revisions, review decisions and sampled video timestamps. |
 
-Select **Try an example** on the welcome screen to open two synthetic inspection sheets with a QR code label ready to use. Choose **Suggest labels** and inspect the result in the right sidebar.
+**Video playback uses sampled frames.** The timestamp identifies the image that produced each set of boxes. Motion can make boxes lag, and saved results are frame annotations.
 
-1. Select **New project** in the top bar and name it. Use **Import → Upload images** or drop rasters onto the canvas.
-2. Add a label in **Labels & objects**. A plain label such as `bus` uses the checkpoint category with the same name. Set an optional visual description for an unrecognized or narrow label. In **Use a known detector class**, you can map a project label like `vehicle` to an explicit set such as `car, bus, truck`.
-3. Click **Suggest labels** for the current image, or use the stacked-layers button beside the file filter for all pending images. Use the rail to select, draw a box, click for a mask, or pan. Scroll or use the zoom buttons. Drag any corner of a selected box to resize it. **Refine mask** and **Remove object** appear when an object is selected. Use **?** or the keyboard icon to see shortcuts.
-4. Choose **Mark reviewed** to save the image as complete. An empty canvas prompts for confirmation. Use the footer arrows and the **Needs review** filter to navigate. The progress bar tracks completed images; **Save draft** keeps work in progress.
-5. Open **Export** to download a COCO ZIP with reviewed images, or include AI drafts. Pending images and unresolved zero-prediction images are listed in the audit and excluded from the dataset. The provenance file records what was included. A stale edit receives a conflict response.
+## Submission evidence
 
-Model thresholds are under **Annotation settings** in the top bar. The application uses packaged [Lucide](https://lucide.dev/) icons, [Floating UI](https://floating-ui.com/) tooltips and [Inter](https://rsms.me/inter/). To rebuild these browser assets after changing their source, run `npm ci --prefix frontend` followed by `npm run build --prefix frontend`. Docker serves the checked-in bundle, so reviewers only need Compose.
+| Item | Location |
+| --- | --- |
+| Source and setup | [GitHub submission branch](https://github.com/keyurck7/Annodesk/tree/submission/local-workbench) |
+| Reviewed example dataset | [Download the COCO ZIP](demo/dataset/Annodesk_Example_COCO.zip?raw=1) · [format and attribution](demo/dataset/README.md) |
+| Trained Annodesk checkpoint | `models/annodesk/best.pt` in the Docker review package · [training recipe](QUALITY_RUN.md) · [validation record](demo/training-status.json) |
+| Text-conditioned boxes | [OWLv2 model card and pinned revision](https://huggingface.co/google/owlv2-base-patch16-ensemble/tree/cfd3195ba4ea9592eec887ded089f4c08eff231d) |
+| Promptable masks | [SAM 2.1 Tiny model card and pinned revision](https://huggingface.co/facebook/sam2.1-hiera-tiny/tree/de431c4043854a71d8101e17995dfe596bf101a5) |
+| Demo video | [Watch the 58-second walkthrough](demo/review/Annodesk_Demo.mp4?raw=1) |
+| Report and additional benchmark material | `submission-evidence/` in the Docker review package |
 
-## Video annotation
+The original detector achieved **32.22 COCO AP**, **48.12 AP50**, and **34.30 AP75** at epoch 56 on 5,000 COCO val2017 images. The release uses that checkpoint. The latest saved training epoch is 132 of 144. The scheduled corruption evaluation and participant timing study are incomplete. [Evaluation design, results, and limitations](SUBMISSION.md)
 
-1. Select **Open video**, choose a browser-supported MP4 or WebM, then press **Play**. Annodesk samples frames and draws colored boxes with class names and scores using its trained 80-category detector. Playback works before you create a project or add labels.
-2. Use **Focus on objects** for a specific target. Enter a name or visual description such as `bus` or `QR code` and apply it once. Native categories use Annodesk. Other phrases use local OWLv2. The focus stays active until you clear it or open another clip.
-3. Use **Save AI drafts** to keep up to the latest 100 detected samples in the selected project. When no project is selected, Annodesk creates one from the clip name and adds the detected labels. **Edit current frame** pauses playback, opens the exact frame in the image editor and lets you correct it. **Return to clip** resumes work at the same point.
-4. Export reviewed frames, or include AI drafts. COCO export includes the frame rasters. The provenance records clip name, sample time, focus and model. The video remains in the browser and only sampled frames go to the local app.
+### Reproduce the checks
 
-The video preview uses sampled detections. Its sample timestamp shows which frame produced the current boxes. Update rate depends on hardware and model. Boxes can lag on fast motion, and a single object can appear in multiple saved frames. The export contains image annotations for selected video frames.
+Run the smoke test against the running Compose service. It creates a separate project and checks local box and mask inference, timed video drafts, review, and COCO export.
 
-## Evaluation
+```sh
+docker compose exec -T annodesk python -m scripts.studio_smoke
+```
 
-With the Compose service running, reproduce the included cross-domain development benchmark:
+To reproduce the included development benchmark, run the following commands. The benchmark loads a separate copy of the models and needs additional memory.
 
 ```sh
 docker compose exec -T annodesk python -m scripts.studio_benchmark --manifest demo/manifest.json --output /tmp/studio-benchmark.json
 docker compose cp annodesk:/tmp/studio-benchmark.json ./studio-benchmark.json
 ```
 
-This command runs a separate inference process. Allow extra memory or stop the web service and run the benchmark with `docker compose run --rm annodesk python -m scripts.studio_benchmark --manifest demo/manifest.json --output /dev/stdout`.
+The benchmark uses eight attributed wildlife images and two synthetic inspection sheets. It reports class-correct, one-to-one matches at IoU 0.50, negative outcomes and latency. [Observed results](demo/benchmark.json) · [Image attribution](demo/ATTRIBUTION.md)
 
-To verify the running Docker service with the supplied demo image, run `docker compose exec -T annodesk python -m scripts.studio_smoke`. This creates a separate smoke project and checks both box models, mask refinement, batch retries, revision conflicts COCO export and video draft saving.
+For full COCO metrics, see `python -m annodesk_detector.coco_train evaluate --help` and the [training recipe](QUALITY_RUN.md). For the human-effort study, use the included timing kit and score completed exports with `python -m scripts.studio_effort manual.zip assisted.zip reference.json --output timing.json`. Score the separate operating-point comparison with `python -m scripts.studio_operating_points Annodesk_Timing_Study.zip --models models --output operating-points.json`. [Operating-point results](demo/operating-points.json) · [Integration checks](demo/integration.json)
 
-From the environment containing the studio dependencies, set `ANNODESK_MODELS` to the model directory when using a custom location.
+## Architecture and development
 
-```sh
-python -m scripts.studio_benchmark --manifest demo/manifest.json --output studio-benchmark.json
-python -m scripts.studio_effort manual.zip assisted.zip reference.json --output timing.json
-```
+| Component | Responsibility |
+| --- | --- |
+| `annodesk_detector/` | Custom detector, COCO data processing, evaluation and training |
+| `studio/models.py` | Native checkpoint loading, label routing, OWLv2 boxes and SAM masks |
+| `studio/app.py`, `studio/video.py` | FastAPI endpoints, SQLite projects and revisions, frame provenance, and COCO export |
+| `studio/static/`, `frontend/` | Canvas editor, playback controls, tooltips, and review queues |
+| `compose.yaml`, `Dockerfile` | Local CPU service, health check, and named volumes for projects and weights |
 
-The first command uses a temporary database and calls the same endpoints as the editor. It reads eight attributed camera-trap images plus two synthetic document fixtures and reports class-correct one-to-one matches at IoU 0.50, negatives and latency. The second consumes real completed study exports and the matching reference manifest. The separate timing study kit contains 16 counterbalanced-by-class images, instructions and references. Use one uninterrupted pass per image. Record the participant count, study order and interruptions. See [submission design and evidence](SUBMISSION.md), [development benchmark results](demo/benchmark.json) and [dataset credits](demo/ATTRIBUTION.md).
+Annodesk is a single trusted local workspace served on loopback. The standalone launcher supports Python 3.11 and 3.12. With the checkpoint in place, run `python start_studio.py`. The launcher installs dependencies in a virtual environment and uses CUDA when available. `ANNODESK_DATA` and `ANNODESK_MODELS` override the standalone storage locations. For manual setup, install `studio/requirements.txt`, run `python -m studio.fetch_weights models`, then use `python -m uvicorn studio.app:app --host 127.0.0.1`.
 
-For full COCO metrics, use the detector's `evaluate` command with the indexed val2017 dataset and `best.pt`. See `python -m annodesk_detector.coco_train evaluate --help`, [quality recipe](QUALITY_RUN.md), [earlier training notes](TRAINING_NOTES.md) and the supplied copy of the validation history. Training is independent of serving.
-
-## Layout
-
-| Path | Responsibility |
-|---|---|
-| `compose.yaml`, `Dockerfile` | CPU deployment, ready check and persistent projects |
-| `annodesk_detector/` | Original detector, data pipeline, decoding, COCO evaluation and training |
-| `studio/models.py` | Checkpoint load, label routing, local box and mask inference |
-| `studio/app.py` | Project schema, media and revisions, validated edits, COCO ZIP and provenance |
-| `studio/static/` | Original browser editor, live video preview, frame drafts and timing |
-| `scripts/studio_*.py` | Development benchmark and human-effort analysis |
-
-The current deployment serves one trusted local workspace. For shared hosting, project isolation, authentication and load tests are separate release work. Refer to the dataset licenses before redistributing exported images. Package references include [PyTorch](https://pytorch.org/), [torchvision](https://pytorch.org/vision/stable/), [Transformers](https://huggingface.co/docs/transformers/), [FastAPI](https://fastapi.tiangolo.com/), [Uvicorn](https://www.uvicorn.org/), [Pydantic](https://docs.pydantic.dev/), [Pillow](https://python-pillow.org/), [NumPy](https://numpy.org/), [SQLite](https://sqlite.org/) and [the COCO evaluator](https://github.com/cocodataset/cocoapi). The training dependencies and model credits appear in the linked recipe and submission notes.
-
-To reproduce the separate 16-image camera-trap operating-point comparison, run `python -m scripts.studio_operating_points Annodesk_Timing_Study.zip --models models --output operating-points.json`. The release records the [observed counts](demo/operating-points.json) and [browser/inference checks](demo/integration.json).
+To rebuild the bundled UI assets, run `npm ci --prefix frontend` and `npm run build --prefix frontend`. Compose serves those assets directly. The principal libraries are [PyTorch](https://pytorch.org/), [torchvision](https://pytorch.org/vision/stable/), [Transformers](https://huggingface.co/docs/transformers/), [FastAPI](https://fastapi.tiangolo.com/), [Uvicorn](https://www.uvicorn.org/), [Pydantic](https://docs.pydantic.dev/), [Pillow](https://python-pillow.org/), [NumPy](https://numpy.org/), [SQLite](https://sqlite.org/), [Lucide](https://lucide.dev/), [Floating UI](https://floating-ui.com/), [Inter](https://rsms.me/inter/), and [the COCO evaluator](https://github.com/cocodataset/cocoapi). See [submission notes](SUBMISSION.md) for the full provenance and scope.
